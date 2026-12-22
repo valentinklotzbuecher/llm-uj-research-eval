@@ -48,7 +48,9 @@ def load_hypothesis_token() -> str:
     raise ValueError("hypothesis_PAT not found in .env file")
 
 def load_openai_key() -> str:
-    """Load OpenAI API key."""
+    """Load OpenAI API key from OPENAI_API_KEY, else from the key file."""
+    if os.getenv("OPENAI_API_KEY"):
+        return os.environ["OPENAI_API_KEY"].strip()
     key_file = PROJECT_ROOT / "key" / "openai_key.txt"
     if key_file.exists():
         return key_file.read_text().strip()

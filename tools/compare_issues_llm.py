@@ -12,11 +12,12 @@ Output:
     results/key_issues_llm_matched.json
 
 Requirements:
-    - OpenAI API key in key/openai_key.txt
+    - OpenAI API key in OPENAI_API_KEY or key/openai_key.txt
     - results/key_issues_comparison.json (from parse_key_issues.py)
 """
 
 import json
+import os
 import sys
 import time
 import argparse
@@ -171,7 +172,9 @@ Be precise about which issues match. Related but distinct concerns (e.g., "sampl
 
 
 def load_api_key():
-    """Load OpenAI API key from file."""
+    """Load OpenAI API key from OPENAI_API_KEY, else from the key file."""
+    if os.getenv("OPENAI_API_KEY"):
+        return os.environ["OPENAI_API_KEY"].strip()
     if not KEY_FILE.exists():
         raise FileNotFoundError(
             f"API key file not found: {KEY_FILE}\n"
@@ -426,6 +429,10 @@ def main():
 
         results.append(result_entry)
 
+    if args.dry_run:
+        print("\nDry run: results file left unchanged.")
+        return
+
     # Save results
     print(f"\nSaving results to {OUTPUT_JSON}...")
     OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
@@ -434,7 +441,7 @@ def main():
 
     print("Done!")
 
-    if not args.dry_run and results:
+    if results:
         # Summary statistics
         papers_with_results = [
             r["comparison"] for r in results
