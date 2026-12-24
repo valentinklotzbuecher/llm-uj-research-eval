@@ -77,7 +77,7 @@ Cloud sessions should use the `llm-uj-research-eval` environment. Its setup scri
 
 `compare_issues_llm.py` replaces `results/key_issues_comparison_results.json` on every real run, even with `--paper`. Copy the existing results elsewhere first.
 
-Batch runs over all papers cost real money: confirm the scale with the user first. One median-length paper on `gpt-6.3-astra` cost about $0.58 (`results/20261224_gpt-6.3-astra_modular_v2_1paper_test/`).
+Batch runs over all papers cost real money: confirm the scale with the user first. On `gpt-6.3-astra`, 11 papers cost roughly $0.40 to $1.80 each, about $0.82 on average (`results/20261224_gpt-6.3-astra_*`).
 
 ## Building and Rendering
 
