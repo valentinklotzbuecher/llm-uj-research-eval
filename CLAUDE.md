@@ -72,12 +72,12 @@ Cloud sessions should use the `llm-uj-research-eval` environment. Its setup scri
 **Calling GPT Astra** (`gpt-6.3-astra`; [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)):
 
 - *API credits:* set `OPENAI_MODEL=gpt-6.3-astra` and a new `UJ_RUN_ID` for the `methods.qmd` pipeline, or pass `--model gpt-6.3-astra` to `tools/compare_issues_llm.py`. The focal-paper chunks use the hard-coded `FOCAL_MODEL`.
-- *Headless Codex, API credits:* `CODEX_API_KEY=$OPENAI_API_KEY codex exec -s read-only "prompt" < /dev/null`
-- *Headless Codex, ChatGPT plan:* run `codex login --device-auth` once per new session (the user opens the link and enters the code), then `codex exec` without `CODEX_API_KEY`.
+- *Headless Codex, API credits:* does not work with the current OpenAI organization. OpenAI refuses Codex on keys from organizations enrolled in the monthly API credits benefit (`codex_byok_restricted_by_api_credit_promo`, seen December 2026).
+- *Headless Codex, ChatGPT plan:* run `codex login --device-auth` once per new session (the user opens the link and enters the code), then `codex exec -s read-only "prompt" < /dev/null` without `CODEX_API_KEY`. Not yet tested.
 
 `compare_issues_llm.py` replaces `results/key_issues_comparison_results.json` on every real run, even with `--paper`. Copy the existing results elsewhere first.
 
-Batch runs over all papers cost real money: test one paper first and confirm the scale with the user.
+Batch runs over all papers cost real money: confirm the scale with the user first. One median-length paper on `gpt-6.3-astra` cost about $0.58 (`results/20261224_gpt-6.3-astra_modular_v2_1paper_test/`).
 
 ## Building and Rendering
 
