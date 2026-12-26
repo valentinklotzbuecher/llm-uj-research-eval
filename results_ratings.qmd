@@ -42,6 +42,7 @@ UJ_BLUE   <- "#2B7CE9"   # clear azure blue
 MODEL_COLORS <- c(
   "GPT-5 Pro"        = "#E8722A",   # saffron orange (focal)
   "GPT-5.2 Pro"      = "#D62839",   # bright crimson
+  "GPT-6.3 Astra"    = "#334155",   # dark slate
   "GPT-4o-mini"      = "#17B890",   # vivid teal
   "Claude Sonnet 4"  = "#A855F7",   # vivid purple
   "Claude Opus 4.6"  = "#7C3AED",   # deep violet
@@ -79,15 +80,17 @@ canon_metric <- function(x) dplyr::recode(
 
 `%||%` <- function(x, y) if (!is.null(x)) x else y
 
-# Pricing per 1M tokens (USD)
+# Pricing per 1M tokens (USD). Cache rates are set only where the API bills
+# prompt-cache tokens separately; NA costs them at the input rate.
 pricing <- tribble(
-  ~model,              ~input_per_m, ~output_per_m,
-  "GPT-5 Pro",         15.00,        60.00,
-  "GPT-5.2 Pro",       15.00,        60.00,
-  "GPT-4o-mini",       0.15,         0.60,
-  "Claude Sonnet 4",   3.00,         15.00,
-  "Claude Opus 4.6",   15.00,        75.00,
-  "Gemini 2.0 Flash",  0.075,        0.30
+  ~model,              ~input_per_m, ~output_per_m, ~cache_write_per_m, ~cache_read_per_m,
+  "GPT-5 Pro",         15.00,        60.00,         NA,                 NA,
+  "GPT-5.2 Pro",       15.00,        60.00,         NA,                 NA,
+  "GPT-6.3 Astra",     8.00,         40.00,         10.00,              0.40,
+  "GPT-4o-mini",       0.15,         0.60,          NA,                 NA,
+  "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
+  "Claude Opus 4.6",   15.00,        75.00,         NA,                 NA,
+  "Gemini 2.0 Flash",  0.075,        0.30,          NA,                 NA
 )
 ```
 
@@ -175,6 +178,10 @@ n_human_evaluators <- n_distinct(metrics_human$evaluator)
 model_dirs <- list(
   "gpt5_pro_updated_jan2026" = "GPT-5 Pro",
   "gpt52_pro_focal_jan2026" = "GPT-5.2 Pro",
+  # GPT-6.3 Astra: one model, three run directories
+  "20261224_gpt-6.3-astra_modular_v2_1paper_test" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_10paper" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_remaining49" = "GPT-6.3 Astra",
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
@@ -235,6 +242,8 @@ parse_response <- function(path, model_name) {
     input_tok <- r$usage$input_tokens %||% r$input_tokens
     output_tok <- r$usage$output_tokens %||% r$output_tokens
     reasoning_tok <- r$usage$output_tokens_details$reasoning_tokens
+    cache_write_tok <- r$usage$input_tokens_details$cache_write_tokens
+    cache_read_tok <- r$usage$input_tokens_details$cached_tokens
 
     list(
       metrics = bind_rows(metric_rows),
@@ -243,7 +252,9 @@ parse_response <- function(path, model_name) {
         paper = paper, model = model_name,
         input_tokens = input_tok %||% NA_integer_,
         output_tokens = output_tok %||% NA_integer_,
-        reasoning_tokens = reasoning_tok %||% NA_integer_
+        reasoning_tokens = reasoning_tok %||% NA_integer_,
+        cache_write_tokens = cache_write_tok %||% 0L,
+        cache_read_tokens = cache_read_tok %||% 0L
       ),
       summary = tibble(
         paper = paper, model = model_name,
@@ -334,7 +345,10 @@ cost_data <- llm_tokens |>
   left_join(pricing, by = "model") |>
   mutate(
     reasoning_tokens = coalesce(reasoning_tokens, 0L),
-    cost_usd = (input_tokens * input_per_m + output_tokens * output_per_m) / 1e6
+    # Cache tokens are part of input_tokens, so add only the rate difference
+    cache_extra = cache_write_tokens * coalesce(cache_write_per_m - input_per_m, 0) +
+      cache_read_tokens * coalesce(cache_read_per_m - input_per_m, 0),
+    cost_usd = (input_tokens * input_per_m + cache_extra + output_tokens * output_per_m) / 1e6
   )
 
 total_cost <- sum(cost_data$cost_usd, na.rm = TRUE)
@@ -358,7 +372,7 @@ We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_mode
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
-**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro runs with `reasoning` = high).
+**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro and GPT-6.3 Astra run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache.
 
 ```{r}
 #| label: tbl-cost-overview
@@ -383,7 +397,7 @@ if (nrow(llm_tokens) > 0) {
 }
 ```
 
-Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, Claude Opus 4.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
+Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
 
 ```{r}
 #| label: scatter-data-prep
@@ -622,6 +636,34 @@ if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
 }
 ```
 
+```{r}
+#| label: astra-shared-papers
+#| include: false
+
+# GPT-6.3 Astra has rated only part of the papers, so compare it with GPT-5 Pro
+# on the papers that both rated (overall rating against the human mean).
+astra_both <- llm_metrics |>
+  filter(criteria == "overall", model %in% c("GPT-5 Pro", "GPT-6.3 Astra")) |>
+  select(paper, model, midpoint) |>
+  pivot_wider(names_from = model, values_from = midpoint) |>
+  select(paper, gpt5 = `GPT-5 Pro`, astra = `GPT-6.3 Astra`)
+n_gpt5_papers <- sum(!is.na(astra_both$gpt5))
+astra_both <- astra_both |> filter(!is.na(gpt5), !is.na(astra))
+astra_shared <- astra_both |>
+  inner_join(human_avg |> select(paper, human_mid), by = "paper")
+
+spearman_vs_human <- function(d, col) cor(d[[col]], d$human_mid, method = "spearman")
+astra_rho_diff <- function(d) spearman_vs_human(d, "astra") - spearman_vs_human(d, "gpt5")
+
+set.seed(42)
+astra_diff_ci <- quantile(
+  replicate(2000, astra_rho_diff(astra_shared[sample(nrow(astra_shared), replace = TRUE), ])),
+  c(0.025, 0.975), na.rm = TRUE
+)
+```
+
+**GPT-6.3 Astra.** The newest model was added in December 2026 and has so far rated `r nrow(astra_both)` of the `r n_gpt5_papers` papers. The run stopped part-way through an alphabetical list, so the papers it lacks are not a random subset, and it should be compared with other models on shared papers. On the `r nrow(astra_shared)` human-rated papers that both models have rated, the rank correlation with the human mean is `r sprintf("%.2f", spearman_vs_human(astra_shared, "astra"))` for GPT-6.3 Astra and `r sprintf("%.2f", spearman_vs_human(astra_shared, "gpt5"))` for GPT-5 Pro. The paired-bootstrap 95% interval for the difference is `r sprintf("[%.2f, %.2f]", astra_diff_ci[1], astra_diff_ci[2])`, too wide to rank the two. They use the scale differently. GPT-6.3 Astra rates `r sum(astra_both$astra < astra_both$gpt5)` of `r nrow(astra_both)` papers below GPT-5 Pro, and its mean bias against the human mean is `r sprintf("%+.1f", mean(astra_shared$astra - astra_shared$human_mid))` points, compared with `r sprintf("%+.1f", mean(astra_shared$gpt5 - astra_shared$human_mid))`. Its ratings also spread more widely (standard deviation `r sprintf("%.1f", sd(astra_shared$astra))`, against `r sprintf("%.1f", sd(astra_shared$gpt5))` for GPT-5 Pro and `r sprintf("%.1f", sd(astra_shared$human_mid))` for the human mean), so the compression seen in GPT-5 Pro is not common to all models. All of these human ratings were recorded before the model's knowledge cutoff (18 May 2026), which makes prior exposure a larger concern than for GPT-5 Pro.
+
 **Human baseline context.** Human percentile ratings are a noisy reference signal, not ground truth: even expert evaluators given the same paper differ systematically, reflecting genuine uncertainty in what a "correct" score would be. @tbl-human-baseline quantifies this noise as Krippendorff's α~HH~. The α~HL~ columns show how close each LLM comes to that level. Here α~HL~ is the reliability of the augmented panel, so its similarity to α~HH~ is a descriptive stability check rather than evidence of evaluator equivalence. Models with sparse coverage change only part of that panel. Low values alone cannot distinguish reference disagreement from model failure.
 
 ```{r}
@@ -777,8 +819,11 @@ criteria_means <- bind_rows(
 if (nrow(criteria_means) > 0) {
   ggplot(criteria_means, aes(x = criteria_label, y = model, fill = mean_rating)) +
     geom_tile(color = "white", linewidth = 0.5) +
-    geom_text(aes(label = round(mean_rating, 0)), size = 4.2, color = "white", fontface = "bold") +
-    scale_fill_gradient(low = "#f0f0f0", high = UJ_ORANGE, limits = c(40, 80), name = "Mean rating") +
+    geom_text(aes(label = round(mean_rating, 0), color = mean_rating < 65),
+              size = 4.2, fontface = "bold", show.legend = FALSE) +
+    scale_color_manual(values = c("TRUE" = "grey25", "FALSE" = "white")) +
+    scale_fill_gradient(low = "#f0f0f0", high = UJ_ORANGE, limits = c(40, 80),
+                        oob = scales::squish, name = "Mean rating") +
     labs(x = NULL, y = NULL) +
     theme_uj() +
     theme(axis.text.x = element_text(angle = 30, hjust = 1, size = 11),

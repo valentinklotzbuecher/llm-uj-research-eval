@@ -42,7 +42,7 @@ The main text reports coverage-precision scatter and summary statistics. The fol
 ::: {.content-visible when-format="html"}
 This appendix presents detailed LLM evaluations for each paper, including:
 
-- **Numerical ratings** from all six models and human evaluators (where available)
+- **Numerical ratings** from all seven models and human evaluators (where available; GPT-6.3 Astra has rated 43 of the 60 papers so far)
 - **Assessment summaries** (collapsible) — the model's written evaluation; available for all models including Claude Opus 4.6
 - **Key issues** (GPT-5.2 Pro only) — numbered list of methodological and evidential concerns
 - **Reasoning traces** (collapsible, GPT-5 Pro only) — internal reasoning process; not available for Claude Opus 4.6, which was run without extended thinking enabled (a re-run with thinking is planned)
@@ -74,6 +74,10 @@ library(kableExtra)
 MODEL_DIRS <- list(
   "gpt5_pro_updated_jan2026" = "GPT-5 Pro",
   "gpt52_pro_focal_jan2026" = "GPT-5.2 Pro",
+  # GPT-6.3 Astra: one model, three run directories
+  "20261224_gpt-6.3-astra_modular_v2_1paper_test" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_10paper" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_remaining49" = "GPT-6.3 Astra",
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
@@ -235,7 +239,7 @@ load_paper_llm_data <- function(paper_name) {
       if (!is.null(result$key_issues) && length(result$key_issues) > 0) {
         all_key_issues[[model_name]] <- result$key_issues
       }
-      if (!is.na(result$reasoning) && nchar(result$reasoning) > 0) {
+      if (model_name == "GPT-5 Pro" && !is.na(result$reasoning) && nchar(result$reasoning) > 0) {
         reasoning <- result$reasoning
       }
     }
