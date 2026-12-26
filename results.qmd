@@ -1101,6 +1101,7 @@ tier_outcomes <- research |>
   mutate(
     status_l = str_to_lower(coalesce(publication_status, "")),
     realized_tier = case_when(
+      !str_detect(status_l, "^published")         ~ NA_real_,  # e.g. an R&R is no outcome yet
       str_detect(status_l, "~top journal")        ~ 4.5,
       str_detect(status_l, "decent journal")      ~ 3.0,
       str_detect(status_l, "psychology journal")  ~ 2.5,
