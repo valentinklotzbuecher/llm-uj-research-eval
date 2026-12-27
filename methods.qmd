@@ -779,7 +779,7 @@ def _without_ranges(schema: Any) -> Any:
         return [_without_ranges(v) for v in schema]
     return schema
 
-def anthropic_request(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
+def anthropic_request(pdf_path: pathlib.Path, model: str, effort: str = "high") -> Dict[str, Any]:
     """Settings for one evaluation, the same for a direct call and for a batch."""
     pdf_base64 = base64.standard_b64encode(pathlib.Path(pdf_path).read_bytes()).decode("utf-8")
     request = dict(
@@ -801,10 +801,10 @@ def anthropic_request(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
         # Newer models decide themselves when to reason first. Like the OpenAI models, they
         # get high reasoning effort and an enforced schema.
         request.update(
-            max_tokens=64000,
+            max_tokens=128000 if effort == "max" else 64000,
             thinking={"type": "adaptive", "display": "summarized"},
             output_config={
-                "effort": "high",
+                "effort": effort,
                 "format": {"type": "json_schema", "schema": _without_ranges(COMBINED_SCHEMA)},
             },
         )

@@ -17,8 +17,8 @@ def evaluation():
     return json.dumps({"assessment_summary": "A test answer.", "metrics": metrics})
 
 
-def claude_message(number, stop_reason="end_turn", text=None):
-    return {"id": f"msg_{number}", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+def claude_message(number, model, stop_reason="end_turn", text=None):
+    return {"id": f"msg_{number}", "type": "message", "role": "assistant", "model": model,
             "content": [{"type": "thinking", "thinking": "A summary.", "signature": "c2ln"},
                         {"type": "text", "text": evaluation() if text is None else text}],
             "stop_reason": stop_reason, "stop_sequence": None,
@@ -30,6 +30,7 @@ class FakeApis:
 
     def __init__(self, key="test-key-1234"):
         self.key, self.log, self.batches, self.files, self.responses = key, [], {}, set(), {}
+        self.settings = []  # model and effort of every accepted Claude request
         self.batch_outcome = {}  # custom_id -> "refusal", "cut", "errored" or "broken"; one time each
         self.polls_until_done = 1
 
@@ -76,22 +77,22 @@ class FakeApis:
 
     # ----- what the real APIs would refuse
 
-    @staticmethod
-    def problem(request, streaming):
-        if request.get("model") != "claude-opus-5-6":
+    def problem(self, request, streaming):
+        if request.get("model") not in ("claude-opus-5-6", "claude-fable-5-2"):
             return "unknown model"
         if bool(request.get("stream")) != streaming:
             return "stream is only for direct calls"
         if request.get("thinking", {}).get("type") != "adaptive" or "temperature" in request or "fallbacks" in request:
             return "unsupported setting"
         out = request.get("output_config", {})
-        if out.get("effort") != "high" or out.get("format", {}).get("type") != "json_schema":
+        if out.get("effort") not in ("high", "max") or out.get("format", {}).get("type") != "json_schema":
             return "effort or schema missing"
         if '"minimum"' in json.dumps(out) or '"maximum"' in json.dumps(out):
             return "number ranges are not supported"
         document = request["messages"][0]["content"][0]
         if document["type"] != "document" or not document["source"]["data"].startswith("JVBERi"):
             return "no PDF"
+        self.settings.append((request["model"], out["effort"]))
         return None
 
     def answer(self, http, method, path, body):
@@ -100,13 +101,13 @@ class FakeApis:
             request = json.loads(body)
             if problem := self.problem(request, streaming=True):
                 return http.send({"type": "error", "error": {"type": "invalid_request_error", "message": problem}}, 400)
-            return http.send(self.stream(claude_message(number)), kind="text/event-stream")
+            return http.send(self.stream(claude_message(number, request["model"])), kind="text/event-stream")
         if path == "/v1/messages/batches" and method == "POST":
             requests = json.loads(body)["requests"]
             for r in requests:
                 if problem := self.problem(r["params"], streaming=False):
                     return http.send({"type": "error", "error": {"type": "invalid_request_error", "message": problem}}, 400)
-            batch = {"id": f"msgbatch_{number}", "ids": [r["custom_id"] for r in requests], "polls": 0}
+            batch = {"id": f"msgbatch_{number}", "ids": {r["custom_id"]: r["params"]["model"] for r in requests}, "polls": 0}
             self.batches[batch["id"]] = batch
             return http.send(self.batch(batch))
         if path.startswith("/v1/messages/batches/") and path.endswith("/results"):
@@ -145,7 +146,7 @@ class FakeApis:
                 result = {"type": "errored", "error": {"type": "error", "request_id": None,
                                                        "error": {"type": "api_error", "message": "server trouble"}}}
             else:
-                message = claude_message(f"{number}_{i}", {"refusal": "refusal", "cut": "max_tokens"}.get(outcome, "end_turn"),
+                message = claude_message(f"{number}_{i}", batch["ids"][custom_id], {"refusal": "refusal", "cut": "max_tokens"}.get(outcome, "end_turn"),
                                          {"refusal": "", "cut": '{"assessment', "broken": "{}"}.get(outcome))
                 result = {"type": "succeeded", "message": message}
             lines.append(json.dumps({"custom_id": custom_id, "result": result}))

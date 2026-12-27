@@ -7,6 +7,10 @@ from key/anthropic_key.txt (git-ignored).
     python scripts/run_claude_benchmark.py --test   one paper as a direct call, about $0.70
     python scripts/run_claude_benchmark.py --all    all other papers in batches, about $0.35 each
 
+This is Claude Opus 5.6 at high effort. Add --model claude-fable-5-2 for the most capable model, at
+twice the price, or --effort max for more reasoning, at a price that the test paper shows. Each
+combination is a run of its own, so give the same options with --test and --all.
+
 A paper with a saved answer is never sent again. Batches run at half price and can take up to 24
 hours. They are noted in batches.json: after a stop, --all collects them instead of paying twice.
 There is no fallback model: a paper that Claude declines stays without an evaluation and is not sent
@@ -24,16 +28,18 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 os.chdir(ROOT)  # methods.qmd and the run tracker use paths relative to the repository
 sys.path.insert(0, str(ROOT))
 import track_llm_run  # noqa: E402
 
-MODEL = "claude-opus-5-6"
+MODELS = {  # name, and USD per million input and output tokens for direct calls; batches cost half
+    "claude-opus-5-6": ("Claude Opus 5.6", 4.00, 20.00),
+    "claude-fable-5-2": ("Claude Fable 5.2", 8.00, 40.00),
+}
 VERSION = "modular_v2"  # prompt version, as in the GPT-6.3 Astra runs
-PRICE_IN, PRICE_OUT = 4.00, 20.00  # USD per million tokens for direct calls; batches cost half
 TEST_PAPER = "Angrist_et_al._2023"
 BATCH_MB = 25  # PDFs per batch in MB, so that the upload gets through on a slow connection
 POLL_SECONDS = float(os.getenv("UJ_POLL_SECONDS", "30"))
@@ -59,17 +65,21 @@ def benchmark_papers() -> list:
     return sorted(pathlib.Path(f).stem for f in files.stdout.splitlines())
 
 
-def find_run_dir():
-    found = sorted(pathlib.Path("results").glob(f"*_{MODEL}_{VERSION}"))
+def version(effort: str) -> str:
+    return VERSION if effort == "high" else f"{VERSION}_{effort}"
+
+
+def find_run_dir(model: str, effort: str):
+    found = sorted(pathlib.Path("results").glob(f"*_{model}_{version(effort)}"))
     return found[0] if found else None
 
 
-def start_run(ns: Dict[str, Any]) -> pathlib.Path:
+def start_run(ns: Dict[str, Any], model: str, effort: str) -> pathlib.Path:
     """Create the run folder and its line in results/llm_runs_metadata.csv."""
     with contextlib.redirect_stdout(io.StringIO()):
         run_id = track_llm_run.start_run(
-            MODEL, VERSION, "Claude Opus 5.6 with the unchanged methods.qmd prompt and schema",
-            notes="Effort high, adaptive thinking, native PDF; one paper as a direct call, the others in batches",
+            model, version(effort), f"{MODELS[model][0]} with the unchanged methods.qmd prompt and schema",
+            notes=f"Effort {effort}, adaptive thinking, native PDF; one paper as a direct call, the others in batches",
             prompt_source="methods.qmd:SYSTEM_PROMPT_COMBINED")
     run_dir = pathlib.Path("results") / run_id
     (run_dir / "system_prompt.txt").write_text(ns["SYSTEM_PROMPT_COMBINED"], encoding="utf-8")
@@ -89,7 +99,8 @@ def saved(run_dir) -> Dict[str, Any]:
 
 def cost(answer: Dict[str, Any]) -> float:
     usage = answer["usage"]
-    price = (usage["input_tokens"] * PRICE_IN + usage["output_tokens"] * PRICE_OUT) / 1e6
+    price_in, price_out = next(m[1:] for name, m in MODELS.items() if answer["model"].startswith(name))
+    price = (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out) / 1e6
     return price if answer["sent_as"] == "direct call" else price / 2
 
 
@@ -127,7 +138,7 @@ def declined(run_dir) -> set:
             if json.loads(f.read_text(encoding="utf-8"))["stop_reason"] == "refusal"}
 
 
-def submit(client: Any, ns: Dict[str, Any], run_dir: pathlib.Path, batches: list, papers: list) -> None:
+def submit(client: Any, request: Callable, run_dir: pathlib.Path, batches: list, papers: list) -> None:
     """Send papers in batches of about BATCH_MB and note each batch as soon as it exists."""
     import anthropic
 
@@ -139,7 +150,7 @@ def submit(client: Any, ns: Dict[str, Any], run_dir: pathlib.Path, batches: list
         ids = {re.sub(r"[^A-Za-z0-9_-]", "-", p)[:64]: p for p in group}
         assert len(ids) == len(group)
         print(f"Sending {len(group)} papers ({size / 1e6:.0f} MB) ...", flush=True)
-        requests = [{"custom_id": i, "params": ns["anthropic_request"](f"papers/{p}.pdf", MODEL)} for i, p in ids.items()]
+        requests = [{"custom_id": i, "params": request(p)} for i, p in ids.items()]
         try:
             # No automatic retry: a repeated request could create, and bill, the batch twice.
             batch = client.with_options(max_retries=0).messages.batches.create(requests=requests)
@@ -177,7 +188,7 @@ def collect(client: Any, run_dir: pathlib.Path, batches: list) -> None:
             if time.time() - last_note > 120:
                 last_note = time.time()
                 print(f"{datetime.now():%H:%M} waiting for {sum(not b['collected'] for b in batches)} batches. "
-                      "Usually done within an hour. You can stop here with Ctrl-C and run --all again later.", flush=True)
+                      "Usually done within an hour. You can stop here with Ctrl-C and run the same command again later.", flush=True)
             time.sleep(POLL_SECONDS)
 
 
@@ -185,14 +196,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--test", action="store_true", help=f"evaluate {TEST_PAPER} only")
     parser.add_argument("--all", action="store_true", help="evaluate all papers that have no answer yet")
+    parser.add_argument("--model", choices=list(MODELS), default="claude-opus-5-6")
+    parser.add_argument("--effort", choices=["high", "max"], default="high")
     args = parser.parse_args()
 
-    papers, run_dir = benchmark_papers(), find_run_dir()
+    papers, run_dir = benchmark_papers(), find_run_dir(args.model, args.effort)
     done = saved(run_dir)
     batches = json.loads((run_dir / "batches.json").read_text()) if run_dir and (run_dir / "batches.json").exists() else []
     waiting = {p for b in batches if not b["collected"] for p in b["papers"].values()}
     todo = [p for p in papers if p not in done and p not in waiting and p not in declined(run_dir)]
-    print(f"{MODEL}: {len(done)} of {len(papers)} papers done, {len(waiting)} in a batch, {len(todo)} to send", flush=True)
+    print(f"{args.model}, {args.effort} effort: {len(done)} of {len(papers)} papers done, {len(waiting)} in a batch, {len(todo)} to send", flush=True)
     if not (args.test or args.all):
         return
     if not todo and not waiting:
@@ -214,24 +227,27 @@ def main() -> None:
     client = ns["anthropic_client"]
     print(f"Using the key in {KEY_FILE} that ends in {client.api_key[-4:]}", flush=True)
     if run_dir is None:
-        run_dir = start_run(ns)
+        run_dir = start_run(ns, args.model, args.effort)
     elif ns["SYSTEM_PROMPT_COMBINED"] != (run_dir / "system_prompt.txt").read_text(encoding="utf-8"):
         sys.exit("The prompt in methods.qmd is no longer the one this run started with.")
+
+    def request(paper: str) -> Dict[str, Any]:
+        return ns["anthropic_request"](f"papers/{paper}.pdf", args.model, args.effort)
 
     try:
         if args.test:
             print(f"Evaluating {TEST_PAPER}, about a minute ...", flush=True)
-            with client.messages.stream(**ns["anthropic_request"](f"papers/{TEST_PAPER}.pdf", MODEL)) as stream:
+            with client.messages.stream(**request(TEST_PAPER)) as stream:
                 save(run_dir, TEST_PAPER, stream.get_final_message(), "direct call")
         else:
-            submit(client, ns, run_dir, batches, todo)
+            submit(client, request, run_dir, batches, todo)
             collect(client, run_dir, batches)
     except anthropic.APIStatusError as e:
         sys.exit(f"The API refused the request ({e.status_code}): {e.message}")
     except anthropic.APIConnectionError as e:
         sys.exit(f"No connection to the API ({e}). Run the same command again.")
     except KeyboardInterrupt:
-        sys.exit("\nStopped. Batches that were sent go on; --all collects them.")
+        sys.exit("\nStopped. Batches that were sent go on; the same command collects them.")
 
     done = saved(run_dir)
     failed = [json.loads(f.read_text(encoding="utf-8")) for f in run_dir.glob("failed/*.json")]
@@ -246,7 +262,7 @@ def main() -> None:
         with contextlib.redirect_stdout(io.StringIO()):
             track_llm_run.complete_run(run_dir.name, sorted(done), f"Cost about {total:.2f} USD")
     elif args.all:
-        print(f"Without an evaluation: {', '.join(left)}. Run --all again to send them once more.")
+        print(f"Without an evaluation: {', '.join(left)}. The same command sends them once more.")
 
 
 if __name__ == "__main__":

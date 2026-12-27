@@ -449,11 +449,12 @@ The script produces detailed JSON with:
    ```
 7. Add/update the run directory in `results.qmd` model-loading code and re-render.
 
-**Current Claude model (all benchmark papers):** `python scripts/run_claude_benchmark.py --test`
+**Current Claude models (all benchmark papers):** `python scripts/run_claude_benchmark.py --test`
 evaluates one paper as a direct call, then `--all` sends the rest as half-price batches. Without an
 option it only shows what is left. It creates and registers the run itself and never sends a paper
-twice. `tests/test_model_run_scripts.py` runs it, and the resumable GPT-6.3 Astra runner, from start
-to end against a local stand-in for the APIs, at no cost.
+twice. `--model claude-fable-5-2` and `--effort max` are runs of their own.
+`tests/test_model_run_scripts.py` runs it, and the resumable GPT-6.3 Astra runner, from start to end
+against a local stand-in for the APIs, at no cost.
 
 ### To modify evaluation criteria
 

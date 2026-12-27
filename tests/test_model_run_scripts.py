@@ -53,8 +53,8 @@ class RunScripts(unittest.TestCase):
     def claude(self, *args, **kwargs):
         return self.run_script("scripts/run_claude_benchmark.py", *args, **kwargs)
 
-    def run_dir(self):
-        return next((self.repo / "results").glob("*_claude-opus-5-6_modular_v2"))
+    def run_dir(self, run="claude-opus-5-6_modular_v2"):
+        return next((self.repo / "results").glob(f"*_{run}"))
 
     def registry(self):
         lines = (self.repo / "results/llm_runs_metadata.csv").read_text().splitlines()
@@ -118,6 +118,28 @@ class RunScripts(unittest.TestCase):
         code, out = self.claude("--all")
         self.assertIn("4 of 4 papers done", out)
         self.assertEqual(self.api.count("POST", "/v1/messages/batches"), 1)
+
+    def test_claude_other_model_and_effort_are_runs_of_their_own(self):
+        self.claude("--test")
+        self.claude("--all")
+        opus = {f.name: f.read_bytes() for f in (self.run_dir() / "json").iterdir()}
+        fable, top = ("--model", "claude-fable-5-2"), ("--effort", "max")
+
+        self.assertIn("claude-fable-5-2, high effort: 0 of 4 papers done, 0 in a batch, 4 to send", self.claude(*fable)[1])
+        self.assertIn("Run --test first", self.claude(*fable, "--all")[1])
+        self.assertIn("overall 70 (55-85), $1.00", self.claude(*fable, "--test")[1])  # twice the price of Opus
+        self.assertIn("4 of 4 papers done, $2.50 in all", self.claude(*fable, "--all")[1])
+        self.assertIn("claude-opus-5-6, max effort: 0 of 4 papers done", self.claude(*top)[1])
+        self.assertIn("1 of 4 papers done, $0.50 in all", self.claude(*top, "--test")[1])
+
+        self.assertEqual(self.api.settings, [("claude-opus-5-6", "high")] * 4 + [("claude-fable-5-2", "high")] * 4
+                         + [("claude-opus-5-6", "max")])
+        self.assertEqual({f.name: f.read_bytes() for f in (self.run_dir() / "json").iterdir()}, opus)
+        self.assertEqual(len(list((self.run_dir("claude-fable-5-2_modular_v2") / "json").iterdir())), 4)
+        self.assertEqual(len(list((self.run_dir("claude-opus-5-6_modular_v2_max") / "json").iterdir())), 1)
+        registry = (self.repo / "results/llm_runs_metadata.csv").read_text()
+        self.assertEqual([registry.count(x) for x in ("Claude Opus 5.6 with", "Claude Fable 5.2 with", "Effort max")], [2, 1, 1])
+        self.assertIn("Nothing left to do", self.claude("--all")[1])
 
     def test_claude_wrong_key(self):
         (self.repo / "key/anthropic_key.txt").write_text("an-old-key")
