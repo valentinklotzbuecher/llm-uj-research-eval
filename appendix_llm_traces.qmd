@@ -255,6 +255,10 @@ load_paper_llm_data <- function(paper_name) {
   )
 }
 
+# The models write plain text. Quarto would read "@handle" as a citation and
+# what stands between two "^" as a superscript.
+as_text <- function(x) gsub("([@^])", "\\\\\\1", x)
+
 # Two papers whose human label differs from the file name (see canon_paper in results.qmd)
 HUMAN_LABELS <- c(
   "Trammel and Aschenbrenner 2025" = "Trammel and Aschenbrenner 2024",
@@ -449,7 +453,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
 
         cat(sprintf("::: {.callout-note collapse=\"true\"}\n"))
         cat(sprintf("## %s Assessment\n\n", model_name))
-        cat(assessment, "\n")
+        cat(as_text(assessment), "\n")
         cat(":::\n\n")
       }
     }
@@ -469,7 +473,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
         cat(sprintf("::: {.callout-warning collapse=\"false\"}\n"))
         cat(sprintf("## %s: Key Issues Identified\n\n", model_name))
         for (i in seq_along(issues)) {
-          cat(sprintf("%d. %s\n", i, issues[i]))
+          cat(sprintf("%d. %s\n", i, as_text(issues[i])))
         }
         cat("\n:::\n\n")
       }
@@ -485,7 +489,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
       cat("::: {.callout-tip collapse=\"true\"}\n")
       cat("## GPT-5 Pro Reasoning Trace\n\n")
       cat("::: {.small}\n")
-      cat(llm_data$reasoning, "\n")
+      cat(as_text(llm_data$reasoning), "\n")
       cat(":::\n")
       cat(":::\n\n")
     } else {
