@@ -456,6 +456,11 @@ twice. `--model claude-fable-5-2` and `--effort max` are runs of their own.
 `tests/test_model_run_scripts.py` runs it, and the resumable GPT-6.3 Astra runner, from start to end
 against a local stand-in for the APIs, at no cost.
 
+**What the models remember of the human ratings:** `python scripts/memory_test.py` prints the result from
+the stored answers in `results/20261227_memory_test/` and sends nothing; Appendix A computes its table from
+the same files. To test another model, add it to `MODELS` in the script and run `--test`, then `--all`.
+Check new answers for evaluators' names before committing them.
+
 ### To modify evaluation criteria
 
 1. Edit `SYSTEM_PROMPT_COMBINED` in `methods.qmd` to change instructions
