@@ -9,7 +9,8 @@ from key/anthropic_key.txt (git-ignored).
 
 A paper with a saved answer is never sent again. Batches run at half price and can take up to 24
 hours. They are noted in batches.json: after a stop, --all collects them instead of paying twice.
-There is no fallback model: if Claude refuses a paper, that paper stays without an evaluation.
+There is no fallback model: a paper that Claude declines stays without an evaluation and is not sent
+again, because a repeat is usually declined, and billed, again.
 """
 import argparse
 import contextlib
@@ -119,6 +120,13 @@ def save(run_dir: pathlib.Path, paper: str, message: Any, sent_as: str) -> bool:
     return True
 
 
+def declined(run_dir) -> set:
+    """Papers whose request was stopped by Claude's safety filter."""
+    files = run_dir.glob("failed/*.json") if run_dir else []
+    return {f.name.rsplit(".", 2)[0] for f in files
+            if json.loads(f.read_text(encoding="utf-8"))["stop_reason"] == "refusal"}
+
+
 def submit(client: Any, ns: Dict[str, Any], run_dir: pathlib.Path, batches: list, papers: list) -> None:
     """Send papers in batches of about BATCH_MB and note each batch as soon as it exists."""
     import anthropic
@@ -183,7 +191,7 @@ def main() -> None:
     done = saved(run_dir)
     batches = json.loads((run_dir / "batches.json").read_text()) if run_dir and (run_dir / "batches.json").exists() else []
     waiting = {p for b in batches if not b["collected"] for p in b["papers"].values()}
-    todo = [p for p in papers if p not in done and p not in waiting]
+    todo = [p for p in papers if p not in done and p not in waiting and p not in declined(run_dir)]
     print(f"{MODEL}: {len(done)} of {len(papers)} papers done, {len(waiting)} in a batch, {len(todo)} to send", flush=True)
     if not (args.test or args.all):
         return
@@ -228,8 +236,12 @@ def main() -> None:
     done = saved(run_dir)
     failed = [json.loads(f.read_text(encoding="utf-8")) for f in run_dir.glob("failed/*.json")]
     total = sum(map(cost, list(done.values()) + failed))
-    left = [p for p in papers if p not in done]
+    refused = sorted(declined(run_dir) - set(done))
+    left = [p for p in papers if p not in done and p not in refused]
     print(f"\n{len(done)} of {len(papers)} papers done, ${total:.2f} in all. Saved in {run_dir}")
+    if refused:
+        print(f"Declined by Claude's safety filter: {', '.join(refused)}. Not sent again: a repeat is usually "
+              "declined, and billed, again.")
     if not left:
         with contextlib.redirect_stdout(io.StringIO()):
             track_llm_run.complete_run(run_dir.name, sorted(done), f"Cost about {total:.2f} USD")

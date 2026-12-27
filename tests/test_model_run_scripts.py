@@ -29,6 +29,8 @@ class RunScripts(unittest.TestCase):
                      f"{ASTRA}/run_evaluation.py", f"{ASTRA}/system_prompt.txt"):
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, self.repo / name)
+        registry = self.repo / "results/llm_runs_metadata.csv"
+        registry.write_text(registry.read_text().splitlines()[0] + "\n")  # without the real runs
         for name in ("papers", "key", f"{ASTRA}/json"):
             (self.repo / name).mkdir(parents=True)
         for paper in PAPERS:
@@ -87,7 +89,7 @@ class RunScripts(unittest.TestCase):
         self.assertIn("Nothing left to do", self.claude("--all")[1])
         self.assertEqual(len(self.api.log), calls)
 
-    def test_claude_failed_answers_are_kept_and_sent_again(self):
+    def test_claude_failed_answers_are_kept_and_all_but_refusals_sent_again(self):
         self.claude("--test")
         self.api.batch_outcome = {"Bettle_2023": "refusal", "Hill_et_al-_2024": "errored", "Xing_et_al-_2023": "broken"}
         code, out = self.claude("--all")
@@ -97,8 +99,13 @@ class RunScripts(unittest.TestCase):
         self.assertIn("1 of 4 papers done, $1.00 in all", out)
         self.assertEqual(len(list((self.run_dir() / "failed").iterdir())), 2)
         self.assertTrue(self.registry()[0].endswith("in_progress"))
+        self.assertIn("1 of 4 papers done, 0 in a batch, 2 to send", self.claude()[1])
         code, out = self.claude("--all")
-        self.assertIn("4 of 4 papers done, $1.75 in all", out)
+        self.assertIn("3 of 4 papers done, $1.50 in all", out)
+        self.assertIn("Declined by Claude's safety filter: Bettle_2023.", out)
+        self.assertEqual(self.api.count("POST", "/v1/messages/batches"), 2)
+        self.assertTrue(self.registry()[0].endswith("completed"))
+        self.assertIn("Nothing left to do", self.claude("--all")[1])
         self.assertEqual(self.api.count("POST", "/v1/messages/batches"), 2)
 
     def test_claude_collects_batches_after_a_stop(self):
