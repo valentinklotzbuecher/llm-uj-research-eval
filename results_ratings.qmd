@@ -47,6 +47,7 @@ MODEL_COLORS <- c(
   "Claude Sonnet 4"  = "#A855F7",   # vivid purple
   "Claude Opus 4.6"  = "#7C3AED",   # deep violet
   "Claude Opus 5.6"  = "#92400E",   # brown
+  "Claude Fable 5.2" = "#0891B2",   # cyan
   "Gemini 2.0 Flash" = "#2B7CE9",   # clear azure
   "Human"            = "#2D9D5E"    # emerald green
 )
@@ -92,6 +93,7 @@ pricing <- tribble(
   "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
   "Claude Opus 4.6",   5.00,         25.00,         NA,                 NA,
   "Claude Opus 5.6",   4.00,         20.00,         NA,                 NA,
+  "Claude Fable 5.2",  8.00,         40.00,         NA,                 NA,
   "Gemini 2.0 Flash",  0.075,        0.30,          NA,                 NA
 )
 ```
@@ -188,6 +190,7 @@ model_dirs <- list(
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
   "20261227_claude-opus-5-6_modular_v2" = "Claude Opus 5.6",
+  "20261227_claude-fable-5-2_modular_v2" = "Claude Fable 5.2",
   "gemini_2.0_flash" = "Gemini 2.0 Flash"
 )
 
@@ -376,7 +379,7 @@ We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_mode
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
-**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, and Claude Opus 5.6 run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache. Claude Opus 5.6 is costed at half the listed price, which Anthropic charges for batches, except for one paper sent as a direct call.
+**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache. Claude Opus 5.6 and Claude Fable 5.2 are costed at half the listed price, which Anthropic charges for batches, except for one paper each that was sent as a direct call.
 
 ```{r}
 #| label: tbl-cost-overview
@@ -401,7 +404,7 @@ if (nrow(llm_tokens) > 0) {
 }
 ```
 
-Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6, Claude Opus 5.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
+Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6, Claude Opus 5.6, Claude Fable 5.2) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
 
 ```{r}
 #| label: scatter-data-prep
@@ -571,7 +574,7 @@ if (nrow(scatter_data) > 0) {
 
 # Compare the models added in December 2026 with GPT-5 Pro on the human-rated papers
 # that all of them rated (overall rating against the human mean).
-newest <- c("GPT-6.3 Astra", "Claude Opus 5.6")
+newest <- c("GPT-6.3 Astra", "Claude Opus 5.6", "Claude Fable 5.2")
 newest_all <- llm_metrics |>
   filter(criteria == "overall", model %in% c("GPT-5 Pro", newest)) |>
   select(paper, model, midpoint) |>
@@ -587,22 +590,49 @@ spread <- function(column) sprintf("%.1f", sd(newest_human[[column]]))
 n_rated <- function(model) sum(!is.na(newest_all[[model]]))
 n_below_gpt5 <- function(model) sum(newest_all[[model]] < newest_all$`GPT-5 Pro`, na.rm = TRUE)
 rho_models <- combn(c("GPT-5 Pro", newest), 2, function(m) rho_between(m[1], m[2]))
+# Mean rating minus the human mean by criterion and model, as shown in fig-criteria-heatmap
+gap_human <- function(which) {
+  llm_metrics |>
+    filter(model %in% newest, criteria %in% which, paper %in% matched_papers) |>
+    group_by(model, criteria) |>
+    summarise(llm = mean(midpoint, na.rm = TRUE), .groups = "drop") |>
+    left_join(metrics_human |>
+                filter(paper %in% matched_papers) |>
+                group_by(criteria) |>
+                summarise(human = mean(mid, na.rm = TRUE)), by = "criteria") |>
+    mutate(gap = llm - human) |>
+    pull(gap)
+}
+gap_strict <- gap_human(c("claims", "methods", "logic_comms", "open_sci"))
+gap_close  <- gap_human(c("adv_knowledge", "gp_relevance"))
 
-set.seed(42)
-newest_boot <- replicate(2000, {
-  d <- newest_human[sample(nrow(newest_human), replace = TRUE), ]
-  sapply(newest, function(m) rho_human(m, d) - rho_human("GPT-5 Pro", d))
-})
-newest_ci <- apply(newest_boot, 1, function(x) {
-  sprintf("[%.2f, %.2f]", quantile(x, 0.025, na.rm = TRUE), quantile(x, 0.975, na.rm = TRUE))
-})
+# Difference in correlation from GPT-5 Pro, with a paired-bootstrap 95% interval over papers
+diff_gpt5 <- function(method, d = newest_human) {
+  x <- as.matrix(d[c("GPT-5 Pro", newest)])
+  gain <- function(i) {
+    r <- cor(x[i, ], d$human_mid[i], method = method)[, 1]
+    r[newest] - r[["GPT-5 Pro"]]
+  }
+  set.seed(42)
+  draws <- replicate(10000, gain(sample(nrow(d), replace = TRUE)))
+  tibble(model = newest, diff = gain(seq_len(nrow(d))),
+         low  = apply(draws, 1, quantile, 0.025, na.rm = TRUE),
+         high = apply(draws, 1, quantile, 0.975, na.rm = TRUE))
+}
+diff_rho   <- diff_gpt5("spearman")
+diff_r     <- diff_gpt5("pearson")
+two_raters <- newest_human |> filter(paper %in% hh_pairs$paper)
+diff_two   <- bind_rows(diff_gpt5("spearman", two_raters), diff_gpt5("pearson", two_raters))
+fmt_diff   <- function(x) c("\u2014", sprintf("%+.2f [%.2f, %.2f]", round(x$diff, 2) + 0, round(x$low, 2) + 0, round(x$high, 2) + 0))
+stopifnot("The data no longer fit the paragraph on the newest models: rewrite it" =
+            all(diff_rho$low < 0, diff_rho$high > 0, diff_two$low < 0, diff_two$high > 0, diff_r$low > -0.05))
 
 cap_tbl_newest <- sprintf(
-  "GPT-5 Pro and the models added in December 2026: overall ratings against the human mean, on the %d human-rated papers that all of them rated. The difference in rank correlation from GPT-5 Pro has a paired-bootstrap 95%% interval. Bias = LLM minus human mean. SD = standard deviation of the ratings (human mean: %s). The last column counts all papers rated lower than by GPT-5 Pro.",
+  "GPT-5 Pro and the models added in December 2026: overall ratings against the human mean, on the %d human-rated papers that all of them rated. 'vs GPT-5 Pro' is the difference in the correlation, with a paired-bootstrap 95%% interval. Bias = LLM minus human mean. SD = standard deviation of the ratings (human mean: %s). Rated lower = papers rated lower than by GPT-5 Pro, of all papers that the model rated.",
   nrow(newest_human), spread("human_mid"))
 ```
 
-**The newest models.** GPT-6.3 Astra and Claude Opus 5.6 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra rated all `r n_rated("GPT-6.3 Astra")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the two with GPT-5 Pro. Their rank correlations with the human mean are similar, and the intervals for the difference from GPT-5 Pro are too wide to rank the models. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`.
+**The newest models.** GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra and Claude Fable 5.2 rated all `r n_rated("Claude Fable 5.2")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the three with GPT-5 Pro. Claude Fable 5.2 has the highest rank correlation with the human mean, but all three intervals for the difference from GPT-5 Pro include zero. Pearson's *r* is higher for all three than for GPT-5 Pro, by `r sprintf("%.2f", min(diff_r$diff))` to `r sprintf("%.2f", max(diff_r$diff))`, with intervals that lie almost entirely above zero. On the `r nrow(two_raters)` papers with at least two human raters, however, all intervals include zero for both measures. GPT-5 Pro also has the lowest mean absolute error (@tbl-agreement). Whether a newer model agrees better with the human evaluators therefore depends on the measure and on the papers. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`. The highest is between Claude Opus 5.6 and Claude Fable 5.2, which put the papers in almost the same order.
 
 ```{r}
 #| label: tbl-newest
@@ -611,23 +641,26 @@ cap_tbl_newest <- sprintf(
 tibble(
   Model = c("GPT-5 Pro", newest),
   `Spearman ρ` = sprintf("%.2f", sapply(Model, rho_human)),
-  `Difference [95% CI]` = c("\u2014", sprintf("%+.2f %s", round(sapply(newest, rho_human) - rho_human("GPT-5 Pro"), 2) + 0, newest_ci[newest])),
+  diff_rho = fmt_diff(diff_rho),
+  `Pearson r` = sprintf("%.2f", sapply(Model, function(m) cor(newest_human[[m]], newest_human$human_mid))),
+  diff_r = fmt_diff(diff_r),
   Bias = sprintf("%+.1f", sapply(Model, bias_human)),
   SD = sapply(Model, spread),
-  `Below GPT-5 Pro` = c("\u2014", sprintf("%d of %d", sapply(newest, n_below_gpt5), sapply(newest, n_rated)))
+  `Rated lower` = c("\u2014", sprintf("%d of %d", sapply(newest, n_below_gpt5), sapply(newest, n_rated)))
 ) |>
-  knitr::kable(align = c("l", rep("r", 5)))
+  knitr::kable(align = c("l", rep("r", 7)),
+               col.names = c("Model", "Spearman ρ", "vs GPT-5 Pro", "Pearson r", "vs GPT-5 Pro", "Bias", "SD", "Rated lower"))
 ```
 
-The level of the ratings differs more clearly (@fig-scatter-newest). Both models rate nearly every paper below GPT-5 Pro, and on average below the human mean. They are stricter than the human evaluators on claims, methods, communication, and open science, but not on advancing knowledge or global relevance (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
+The level of the ratings differs more clearly (@fig-scatter-newest). All three rate nearly every paper below GPT-5 Pro, and on average below the human mean. On claims, methods, communication, and open science, their mean ratings are `r round(min(-gap_strict))` to `r round(max(-gap_strict))` points lower than those of the human evaluators. On advancing knowledge and global relevance, they are within about `r round(max(abs(gap_close)))` points of them (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
 
-**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the two newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoff of Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
+**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the three newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoffs of Claude Fable 5.2 (June 2026) and Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
 
 ```{r}
 #| label: fig-scatter-newest
-#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the two models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
-#| fig-width: 11
-#| fig-height: 4.4
+#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the three models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
+#| fig-width: 9
+#| fig-height: 9
 
 newest_long <- newest_human |>
   pivot_longer(all_of(c("GPT-5 Pro", newest)), names_to = "model", values_to = "midpoint") |>
@@ -643,7 +676,7 @@ ggplot(newest_long, aes(x = human_mid, y = midpoint, fill = model)) +
             hjust = 1, vjust = 0, size = 3.6, lineheight = 1.05, color = "grey30") +
   scale_fill_manual(values = MODEL_COLORS, guide = "none") +
   coord_fixed(xlim = c(0, 100), ylim = c(0, 100)) +
-  facet_wrap(~model, ncol = 3) +
+  facet_wrap(~model, ncol = 2) +
   labs(x = "Human mean rating (0\u2013100)", y = "LLM rating (0\u2013100)") +
   theme_uj() +
   theme(strip.text = element_text(size = 13, face = "bold"))
