@@ -1,14 +1,15 @@
 """Resumable runner: evaluates every papers/*.pdf that has no saved GPT-6.3 Astra response yet.
 
-Uses the prompt, schema and evaluate_paper() from methods.qmd unchanged. Run from the repo root:
-    $QUARTO_PYTHON results/20261224_gpt-6.3-astra_modular_v2_remaining49/run_evaluation.py [--dry-run]
-Submitted job IDs are kept in pending_jobs.json so a restart collects them instead of paying twice.
+Uses the prompt, schema and evaluate_paper() from methods.qmd unchanged. Run it with:
+    $QUARTO_PYTHON results/20261224_gpt-6.3-astra_modular_v2_remaining49/run_evaluation.py [--dry-run] [--limit N]
+--limit N evaluates only the next N papers. Submitted job IDs are kept in pending_jobs.json so a restart collects them instead of paying twice.
 Stops submitting when OpenAI credits run out or the budget (USD) is reached.
 """
-import json, os, pathlib, re, sys, threading, time
+import hashlib, json, os, pathlib, re, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
+os.chdir(HERE.parents[1])  # methods.qmd uses paths relative to the repo root
 BUDGET = float(os.getenv("UJ_BUDGET_USD", "25"))
 os.environ["OPENAI_MODEL"] = "gpt-6.3-astra"
 os.environ["UJ_RUN_ID"] = HERE.name
@@ -17,12 +18,21 @@ todo = sorted(p.stem for p in pathlib.Path("papers").glob("*.pdf") if p.stem not
 print(len(done), "done;", len(todo), "to do:", todo, flush=True)
 if "--dry-run" in sys.argv or not todo:
     sys.exit()
+if "--limit" in sys.argv:
+    todo = todo[:int(sys.argv[sys.argv.index("--limit") + 1])]
+key_source = "the variable OPENAI_API_KEY" if os.getenv("OPENAI_API_KEY") else "key/openai_key.txt"
 
-chunks = {m[1]: c for c in re.findall(r"^```\{python\}\n(.*?)^```", open("methods.qmd").read(), re.S | re.M)
+chunks = {m[1]: c for c in re.findall(r"^```\{python\}\n(.*?)^```", open("methods.qmd", encoding="utf-8").read(), re.S | re.M)
           if (m := re.search(r"#\| label: (\S+)", c))}
-for name in ["llm-setup-all", "schema-definition", "prompt-role", "prompt-diagnostic", "prompt-percentile", "prompt-metrics",
-             "prompt-uncertainty", "prompt-tiers", "prompt-validation", "prompt-assembly", "evaluate-paper-fn"]:
-    exec(chunks[name], globals())
+for name, code in chunks.items():  # methods.qmd has the prompt in more or fewer chunks, depending on the version
+    if name in ("llm-setup-all", "schema-definition", "evaluate-paper-fn") or name.startswith("prompt-"):
+        exec(code, globals())
+if SYSTEM_PROMPT_COMBINED != (HERE / "system_prompt.txt").read_text(encoding="utf-8"):
+    sys.exit("The prompt in methods.qmd is no longer the one this run started with.")
+api_key = os.environ["OPENAI_API_KEY"]
+print("Using the key in", key_source, "that ends in", api_key[-4:], flush=True)
+# Uploaded files belong to one OpenAI account, so each key gets its own upload cache (git-ignored)
+FILE_CACHE = HERE / f".file_cache_{hashlib.sha256(api_key.encode()).hexdigest()[:8]}.json"
 
 PENDING = HERE / "pending_jobs.json"
 jobs = json.loads(PENDING.read_text()) if PENDING.exists() else {}

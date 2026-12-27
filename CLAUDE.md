@@ -76,6 +76,7 @@ The R packages are managed in `renv.lock`. Key dependencies include ggplot2, dpl
 ### API Keys
 
 - OpenAI API key must be in `key/openai_key.txt` (git-ignored)
+- Claude runs read the Anthropic key from `key/anthropic_key.txt` (git-ignored)
 - The Python code reads this file automatically on startup
 
 ## Building and Rendering
@@ -447,6 +448,12 @@ The script produces detailed JSON with:
      --papers "$(ls papers/*.pdf | xargs -n1 basename | sed 's/.pdf//' | paste -sd ',' -)"
    ```
 7. Add/update the run directory in `results.qmd` model-loading code and re-render.
+
+**Current Claude model (all benchmark papers):** `python scripts/run_claude_benchmark.py --test`
+evaluates one paper as a direct call, then `--all` sends the rest as half-price batches. Without an
+option it only shows what is left. It creates and registers the run itself and never sends a paper
+twice. `tests/test_model_run_scripts.py` runs it, and the resumable GPT-6.3 Astra runner, from start
+to end against a local stand-in for the APIs, at no cost.
 
 ### To modify evaluation criteria
 

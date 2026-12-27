@@ -70,6 +70,7 @@ renv::restore()
 
 ```bash
 echo "your-openai-api-key" > key/openai_key.txt
+echo "your-anthropic-api-key" > key/anthropic_key.txt   # only for Claude runs
 ```
 
 ## Build

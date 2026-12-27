@@ -771,11 +771,18 @@ ANTHROPIC_MODELS = [
     # "claude-3-5-haiku-20241022",  # faster, cheaper
 ]
 
-def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
-    """Evaluate using Anthropic's Claude API with native PDF support."""
-    pdf_base64 = base64.standard_b64encode(pdf_path.read_bytes()).decode("utf-8")
+def _without_ranges(schema: Any) -> Any:
+    """Claude's schema format has no number ranges; the prompt states them."""
+    if isinstance(schema, dict):
+        return {k: _without_ranges(v) for k, v in schema.items() if k not in ("minimum", "maximum")}
+    if isinstance(schema, list):
+        return [_without_ranges(v) for v in schema]
+    return schema
 
-    resp = call_with_retries(lambda: anthropic_client.messages.create(
+def anthropic_request(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
+    """Settings for one evaluation, the same for a direct call and for a batch."""
+    pdf_base64 = base64.standard_b64encode(pathlib.Path(pdf_path).read_bytes()).decode("utf-8")
+    request = dict(
         model=model,
         max_tokens=12000,
         system=SYSTEM_PROMPT_COMBINED,
@@ -789,12 +796,32 @@ def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, An
                 {"type": "text", "text": "Return STRICT JSON per schema. No extra text."}
             ],
         }],
-    ))
+    )
+    if model not in ("claude-sonnet-4-20250514", "claude-opus-4-6"):
+        # Newer models always reason before they answer. Like the OpenAI models, they
+        # get high reasoning effort and an enforced schema.
+        request.update(
+            max_tokens=64000,
+            thinking={"type": "adaptive", "display": "summarized"},
+            output_config={
+                "effort": "high",
+                "format": {"type": "json_schema", "schema": _without_ranges(COMBINED_SCHEMA)},
+            },
+        )
+    return request
 
-    output_text = resp.content[0].text if resp.content else ""
+def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
+    """Evaluate using Anthropic's Claude API with native PDF support."""
+    def _call():
+        with anthropic_client.messages.stream(**anthropic_request(pdf_path, model)) as stream:
+            return stream.get_final_message()
+
+    resp = call_with_retries(_call)
+    if resp.stop_reason != "end_turn":
+        raise RuntimeError(f"No complete answer: {resp.stop_reason}")
     return {
         "model": model,
-        "output_text": output_text,
+        "output_text": "".join(b.text for b in resp.content if b.type == "text"),
         "input_tokens": resp.usage.input_tokens,
         "output_tokens": resp.usage.output_tokens,
     }
