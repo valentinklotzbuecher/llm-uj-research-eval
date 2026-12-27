@@ -608,7 +608,7 @@ All R figures use `theme_uj()` (defined in each results file) with:
 
 - **Two-language architecture**: Python handles API calls and structured extraction; R handles statistical analysis and visualization. The bridge is primarily raw JSON responses plus derived tabular summaries.
 - **Structured outputs**: The JSON Schema approach ensures every paper gets rated on identical metrics with enforced types and bounds, making comparisons clean.
-- **Multi-provider evaluation**: Seven models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
+- **Multi-provider evaluation**: Eight models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
 - **Rate limiting design**: The `TokenPacer` class proactively sleeps before calls based on token history, avoiding 429 errors rather than just reacting to them.
 - **Credible intervals**: Both LLM and human evaluators provide 90% credible intervals (lower_bound, midpoint, upper_bound) to quantify uncertainty.
 - **Ground truth**: Journal tier predictions have verifiable outcomes (where the paper actually publishes), enabling model calibration analysis.

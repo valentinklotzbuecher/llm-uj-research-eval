@@ -46,6 +46,7 @@ MODEL_COLORS <- c(
   "GPT-4o-mini"      = "#17B890",   # vivid teal
   "Claude Sonnet 4"  = "#A855F7",   # vivid purple
   "Claude Opus 4.6"  = "#7C3AED",   # deep violet
+  "Claude Opus 5.6"  = "#92400E",   # brown
   "Gemini 2.0 Flash" = "#2B7CE9",   # clear azure
   "Human"            = "#2D9D5E"    # emerald green
 )
@@ -90,6 +91,7 @@ pricing <- tribble(
   "GPT-4o-mini",       0.15,         0.60,          NA,                 NA,
   "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
   "Claude Opus 4.6",   5.00,         25.00,         NA,                 NA,
+  "Claude Opus 5.6",   4.00,         20.00,         NA,                 NA,
   "Gemini 2.0 Flash",  0.075,        0.30,          NA,                 NA
 )
 ```
@@ -185,6 +187,7 @@ model_dirs <- list(
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
+  "20261227_claude-opus-5-6_modular_v2" = "Claude Opus 5.6",
   "gemini_2.0_flash" = "Gemini 2.0 Flash"
 )
 
@@ -241,7 +244,8 @@ parse_response <- function(path, model_name) {
 
     input_tok <- r$usage$input_tokens %||% r$input_tokens
     output_tok <- r$usage$output_tokens %||% r$output_tokens
-    reasoning_tok <- r$usage$output_tokens_details$reasoning_tokens
+    reasoning_tok <- r$usage$output_tokens_details$reasoning_tokens %||%
+      r$usage$output_tokens_details$thinking_tokens
     cache_write_tok <- r$usage$input_tokens_details$cache_write_tokens
     cache_read_tok <- r$usage$input_tokens_details$cached_tokens
 
@@ -254,7 +258,9 @@ parse_response <- function(path, model_name) {
         output_tokens = output_tok %||% NA_integer_,
         reasoning_tokens = reasoning_tok %||% NA_integer_,
         cache_write_tokens = cache_write_tok %||% 0L,
-        cache_read_tokens = cache_read_tok %||% 0L
+        cache_read_tokens = cache_read_tok %||% 0L,
+        # Anthropic charges half the listed price for answers from a batch
+        price_share = if (grepl("batch", r$sent_as %||% "")) 0.5 else 1
       ),
       summary = tibble(
         paper = paper, model = model_name,
@@ -348,7 +354,7 @@ cost_data <- llm_tokens |>
     # Cache tokens are part of input_tokens, so add only the rate difference
     cache_extra = cache_write_tokens * coalesce(cache_write_per_m - input_per_m, 0) +
       cache_read_tokens * coalesce(cache_read_per_m - input_per_m, 0),
-    cost_usd = (input_tokens * input_per_m + cache_extra + output_tokens * output_per_m) / 1e6
+    cost_usd = price_share * (input_tokens * input_per_m + cache_extra + output_tokens * output_per_m) / 1e6
   )
 
 total_cost <- sum(cost_data$cost_usd, na.rm = TRUE)
@@ -361,7 +367,7 @@ model_summary <- cost_data |>
     n_papers = n(),
     avg_input = round(mean(input_tokens, na.rm = TRUE)),
     avg_output = round(mean(output_tokens, na.rm = TRUE)),
-    avg_reasoning = round(mean(reasoning_tokens[reasoning_tokens > 0], na.rm = TRUE)),
+    avg_reasoning = round(mean(reasoning_tokens)),
     total_cost = sum(cost_usd, na.rm = TRUE),
     cost_per_paper = mean(cost_usd, na.rm = TRUE),
     .groups = "drop"
@@ -372,7 +378,7 @@ We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_mode
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
-**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro and GPT-6.3 Astra run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache.
+**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, and Claude Opus 5.6 run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache. Claude Opus 5.6 is costed at half the listed price, which Anthropic charges for batches, except for one paper sent as a direct call.
 
 ```{r}
 #| label: tbl-cost-overview
@@ -397,7 +403,7 @@ if (nrow(llm_tokens) > 0) {
 }
 ```
 
-Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
+Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6, Claude Opus 5.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
 
 ```{r}
 #| label: scatter-data-prep
@@ -555,7 +561,7 @@ if (nrow(scatter_data) > 0) {
       1, 1 + n_matched, bold = TRUE, italic = FALSE, color = "black"
     ) |>
     kableExtra::pack_rows(
-      sprintf("Full opus sample — each model's own N (up to %d; secondary)", n_opus),
+      sprintf("Full Opus 4.6 sample — each model's own N (up to %d; secondary)", n_opus),
       2 + n_matched, 1 + n_matched + n_full, bold = FALSE, italic = TRUE
     )
 }
@@ -657,38 +663,76 @@ if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
 ```
 
 ```{r}
-#| label: astra-shared-papers
+#| label: newest-models
 #| include: false
 
-# GPT-6.3 Astra has rated only part of the papers, so compare it with GPT-5 Pro
-# on the papers that both rated (overall rating against the human mean).
-astra_both <- llm_metrics |>
-  filter(criteria == "overall", model %in% c("GPT-5 Pro", "GPT-6.3 Astra")) |>
+# Compare GPT-6.3 Astra and Claude Opus 5.6 with GPT-5 Pro on the human-rated
+# papers that all three rated (overall rating against the human mean).
+newest <- c("GPT-6.3 Astra", "Claude Opus 5.6")
+newest_all <- llm_metrics |>
+  filter(criteria == "overall", model %in% c("GPT-5 Pro", newest)) |>
   select(paper, model, midpoint) |>
-  pivot_wider(names_from = model, values_from = midpoint) |>
-  select(paper, gpt5 = `GPT-5 Pro`, astra = `GPT-6.3 Astra`)
-n_gpt5_papers <- sum(!is.na(astra_both$gpt5))
-astra_both <- astra_both |> filter(!is.na(gpt5), !is.na(astra))
-astra_shared <- astra_both |>
+  pivot_wider(names_from = model, values_from = midpoint)
+newest_human <- newest_all |>
+  drop_na() |>
   inner_join(human_avg |> select(paper, human_mid), by = "paper")
 
-spearman_vs_human <- function(d, col) cor(d[[col]], d$human_mid, method = "spearman")
-astra_rho_diff <- function(d) spearman_vs_human(d, "astra") - spearman_vs_human(d, "gpt5")
+rho_between <- function(a, b, d = newest_human) cor(d[[a]], d[[b]], method = "spearman")
+rho_human <- function(model, d = newest_human) rho_between(model, "human_mid", d)
+bias_human <- function(model) mean(newest_human[[model]] - newest_human$human_mid)
+spread <- function(column) sprintf("%.1f", sd(newest_human[[column]]))
+n_rated <- function(model) sum(!is.na(newest_all[[model]]))
+n_below_gpt5 <- function(model) sum(newest_all[[model]] < newest_all$`GPT-5 Pro`, na.rm = TRUE)
+rho_models <- c(rho_between("GPT-5 Pro", "GPT-6.3 Astra"), rho_between("GPT-5 Pro", "Claude Opus 5.6"),
+                rho_between("GPT-6.3 Astra", "Claude Opus 5.6"))
 
 set.seed(42)
-astra_diff_ci <- quantile(
-  replicate(2000, astra_rho_diff(astra_shared[sample(nrow(astra_shared), replace = TRUE), ])),
-  c(0.025, 0.975), na.rm = TRUE
-)
+newest_boot <- replicate(2000, {
+  d <- newest_human[sample(nrow(newest_human), replace = TRUE), ]
+  sapply(newest, function(m) rho_human(m, d) - rho_human("GPT-5 Pro", d))
+})
+newest_ci <- apply(newest_boot, 1, function(x) {
+  sprintf("[%.2f, %.2f]", quantile(x, 0.025, na.rm = TRUE), quantile(x, 0.975, na.rm = TRUE))
+})
 ```
 
-**GPT-6.3 Astra.** The newest model was added in December 2026 and has so far rated `r nrow(astra_both)` of the `r n_gpt5_papers` papers. The run stopped part-way through an alphabetical list, so the papers it lacks are not a random subset, and it should be compared with other models on shared papers. On the `r nrow(astra_shared)` human-rated papers that both models have rated, the rank correlation with the human mean is `r sprintf("%.2f", spearman_vs_human(astra_shared, "astra"))` for GPT-6.3 Astra and `r sprintf("%.2f", spearman_vs_human(astra_shared, "gpt5"))` for GPT-5 Pro. The paired-bootstrap 95% interval for the difference is `r sprintf("[%.2f, %.2f]", astra_diff_ci[1], astra_diff_ci[2])`, too wide to rank the two. They use the scale differently. GPT-6.3 Astra rates `r sum(astra_both$astra < astra_both$gpt5)` of `r nrow(astra_both)` papers below GPT-5 Pro, and its mean bias against the human mean is `r sprintf("%+.1f", mean(astra_shared$astra - astra_shared$human_mid))` points, compared with `r sprintf("%+.1f", mean(astra_shared$gpt5 - astra_shared$human_mid))`. Its ratings also spread more widely (standard deviation `r sprintf("%.1f", sd(astra_shared$astra))`, against `r sprintf("%.1f", sd(astra_shared$gpt5))` for GPT-5 Pro and `r sprintf("%.1f", sd(astra_shared$human_mid))` for the human mean), so the compression seen in GPT-5 Pro is not common to all models. All of these human ratings were recorded before the model's knowledge cutoff (18 May 2026), which makes prior exposure a larger concern than for GPT-5 Pro.
+**The newest models.** GPT-6.3 Astra and Claude Opus 5.6 were added in December 2026, with the same prompt and schema. GPT-6.3 Astra rated all `r n_rated("GPT-6.3 Astra")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). On the `r nrow(newest_human)` human-rated papers that these two and GPT-5 Pro all rated, the rank correlation with the human mean is `r sprintf("%.2f", rho_human("GPT-6.3 Astra"))` for GPT-6.3 Astra, `r sprintf("%.2f", rho_human("Claude Opus 5.6"))` for Claude Opus 5.6, and `r sprintf("%.2f", rho_human("GPT-5 Pro"))` for GPT-5 Pro. The paired-bootstrap 95% intervals for the difference from GPT-5 Pro are `r newest_ci[["GPT-6.3 Astra"]]` for GPT-6.3 Astra and `r newest_ci[["Claude Opus 5.6"]]` for Claude Opus 5.6, too wide to rank the three. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`.
+
+The level of the ratings differs more clearly (@fig-scatter-newest). GPT-6.3 Astra rates `r n_below_gpt5("GPT-6.3 Astra")` of its `r n_rated("GPT-6.3 Astra")` papers below GPT-5 Pro, and Claude Opus 5.6 `r n_below_gpt5("Claude Opus 5.6")` of `r n_rated("Claude Opus 5.6")`. Their mean bias against the human mean is `r sprintf("%+.1f", bias_human("GPT-6.3 Astra"))` and `r sprintf("%+.1f", bias_human("Claude Opus 5.6"))` points, compared with `r sprintf("%+.1f", bias_human("GPT-5 Pro"))` for GPT-5 Pro. Both are stricter than the human evaluators on claims, methods, communication, and open science, but not on advancing knowledge or global relevance (@fig-criteria-heatmap). They also use more of the scale: the standard deviation of their overall ratings is `r spread("GPT-6.3 Astra")` and `r spread("Claude Opus 5.6")`, against `r spread("GPT-5 Pro")` for GPT-5 Pro and `r spread("human_mid")` for the human mean. The compression seen in GPT-5 Pro is therefore not common to all models.
+
+**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the two newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoff of Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
+
+```{r}
+#| label: fig-scatter-newest
+#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the two models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
+#| fig-width: 11
+#| fig-height: 4.4
+
+newest_long <- newest_human |>
+  pivot_longer(all_of(c("GPT-5 Pro", newest)), names_to = "model", values_to = "midpoint") |>
+  mutate(model = factor(model, levels = c("GPT-5 Pro", newest)))
+newest_note <- tibble(model = factor(levels(newest_long$model), levels = levels(newest_long$model))) |>
+  mutate(label = sprintf("Mean difference %+.1f\nRank correlation %.2f",
+                         sapply(as.character(model), bias_human), sapply(as.character(model), rho_human)))
+
+ggplot(newest_long, aes(x = human_mid, y = midpoint, fill = model)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(shape = 21, size = 3.2, color = "white", stroke = 0.6) +
+  geom_text(data = newest_note, aes(x = 100, y = 6, label = label), inherit.aes = FALSE,
+            hjust = 1, vjust = 0, size = 3.6, lineheight = 1.05, color = "grey30") +
+  scale_fill_manual(values = MODEL_COLORS, guide = "none") +
+  coord_fixed(xlim = c(0, 100), ylim = c(0, 100)) +
+  facet_wrap(~model, ncol = 3) +
+  labs(x = "Human mean rating (0\u2013100)", y = "LLM rating (0\u2013100)") +
+  theme_uj() +
+  theme(strip.text = element_text(size = 13, face = "bold"))
+```
 
 **Human baseline context.** Human percentile ratings are a noisy reference signal, not ground truth: even expert evaluators given the same paper differ systematically, reflecting genuine uncertainty in what a "correct" score would be. @tbl-human-baseline quantifies this noise as Krippendorff's α~HH~. The α~HL~ columns show how close each LLM comes to that level. Here α~HL~ is the reliability of the augmented panel, so its similarity to α~HH~ is a descriptive stability check rather than evidence of evaluator equivalence. Models with sparse coverage change only part of that panel. Low values alone cannot distinguish reference disagreement from model failure.
 
 ```{r}
 #| label: tbl-human-baseline
-#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both retain individual human ratings within the Opus-defined paper set; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
+#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both retain individual human ratings within the set of papers rated by Claude Opus 4.6; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
 #| code-fold: true
 
 if (requireNamespace("irr", quietly = TRUE)) {
