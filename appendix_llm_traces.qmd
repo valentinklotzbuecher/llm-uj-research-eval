@@ -428,11 +428,12 @@ for (paper in c(focal_in_corpus, other_papers)) {
       arrange(metric_display) |>
       rename(Metric = metric_display)
 
-    # Print table
+    # Print table, in a box that scrolls sideways on narrow screens
+    cat("::: {style=\"overflow-x: auto;\"}\n")
     print(knitr::kable(ratings_wide, align = c("l", rep("r", ncol(ratings_wide) - 1))) |>
       kableExtra::kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
                                  full_width = FALSE, font_size = 12))
-    cat("\n\n")
+    cat("\n:::\n\n")
 
   } else {
     cat("*No numerical ratings available.*\n\n")
