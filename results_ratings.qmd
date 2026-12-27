@@ -84,12 +84,12 @@ canon_metric <- function(x) dplyr::recode(
 # prompt-cache tokens separately; NA costs them at the input rate.
 pricing <- tribble(
   ~model,              ~input_per_m, ~output_per_m, ~cache_write_per_m, ~cache_read_per_m,
-  "GPT-5 Pro",         15.00,        60.00,         NA,                 NA,
-  "GPT-5.2 Pro",       15.00,        60.00,         NA,                 NA,
+  "GPT-5 Pro",         15.00,        120.00,        NA,                 NA,
+  "GPT-5.2 Pro",       21.00,        168.00,        NA,                 NA,
   "GPT-6.3 Astra",     8.00,         40.00,         10.00,              0.40,
   "GPT-4o-mini",       0.15,         0.60,          NA,                 NA,
   "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
-  "Claude Opus 4.6",   15.00,        75.00,         NA,                 NA,
+  "Claude Opus 4.6",   5.00,         25.00,         NA,                 NA,
   "Gemini 2.0 Flash",  0.075,        0.30,          NA,                 NA
 )
 ```
@@ -465,6 +465,26 @@ k_raters <- metrics_human |>
   pull(k)
 sb_factor <- sb_sensitivity_factor(hh_spearman, k_raters)
 
+# Table captions built as strings, in ASCII, so that the numbers resolve in every
+# output format (see results.qmd).
+cap_tbl_agreement <- paste0(
+  "Agreement between each LLM and human mean overall rating, matched sample (N = ", n_opus, "). ",
+  "**Spearman rho column**: for the H-H row this is individual-vs-individual rho (the reference, ",
+  "already on the natural scale); for LLM rows it is rho vs. the human *mean* (upward-biased because ",
+  "the mean is smoother than any individual rater). **rho adj.**: Spearman-Brown corrected to ",
+  "individual-rater-equivalent scale (x ", sprintf("%.2f", sb_factor), " for k = ", round(k_raters, 1),
+  " raters/paper), an assumption-dependent sensitivity adjustment using a shared reference factor. ",
+  "The H-H row has no rho adj. because no correction is needed. **95% CI**: Fisher-z. ",
+  "Bias = LLM minus Human. A dagger marks N < 15: unreliable."
+)
+cap_tbl_agreement_full <- paste0(
+  "Agreement between each LLM and human mean overall rating, using each model's own maximum matched ",
+  "sample (not restricted to the common ", n_opus, "-paper set). Larger N per model but cross-model ",
+  "comparison is confounded by paper-set differences. Same column structure as @tbl-agreement: H-H ",
+  "Spearman rho is individual-vs-individual; LLM Spearman rho is vs. human mean (upward-biased); ",
+  "rho adj. is an approximate Spearman-Brown sensitivity adjustment using a shared reference factor."
+)
+
 # Fisher-z 95% CI for Spearman rho
 spearman_ci95 <- function(rho, n) {
   if (is.na(rho) || n < 4) return("—")
@@ -478,7 +498,7 @@ spearman_ci95 <- function(rho, n) {
 
 ```{r}
 #| label: tbl-agreement
-#| tbl-cap: "Agreement between each LLM and human mean overall rating, matched sample (N = `r n_opus`). **Spearman ρ column**: for the H–H row this is individual-vs-individual ρ (the reference, already on the natural scale); for LLM rows it is ρ vs. the human *mean* (upward-biased because the mean is smoother than any individual rater). **ρ adj.**: Spearman-Brown corrected to individual-rater-equivalent scale (×`r sprintf('%.2f', sb_factor)` for k≈`r round(k_raters, 1)` raters/paper) — an assumption-dependent sensitivity adjustment using a shared reference factor. H–H shows — in the ρ adj. column because no correction is needed. **95% CI**: Fisher-z. Bias = LLM − Human. †N < 15: unreliable."
+#| tbl-cap: !expr cap_tbl_agreement
 
 MIN_N <- 15
 
@@ -547,7 +567,7 @@ if (nrow(scatter_data) > 0) {
 
 ```{r}
 #| label: tbl-agreement-full
-#| tbl-cap: "Agreement between each LLM and human mean overall rating, using each model's own maximum matched sample (not restricted to the common `r n_opus`-paper set). Larger N per model but cross-model comparison is confounded by paper-set differences. Same column structure as @tbl-agreement: H–H Spearman *ρ* is individual-vs-individual; LLM Spearman *ρ* is vs. human mean (upward-biased); ρ adj. is an approximate Spearman-Brown sensitivity adjustment using a shared reference factor."
+#| tbl-cap: !expr cap_tbl_agreement_full
 
 if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
 

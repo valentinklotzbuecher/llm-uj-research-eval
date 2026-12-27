@@ -253,6 +253,12 @@ load_paper_llm_data <- function(paper_name) {
   )
 }
 
+# Two papers whose human label differs from the file name (see canon_paper in results.qmd)
+HUMAN_LABELS <- c(
+  "Trammel and Aschenbrenner 2025" = "Trammel and Aschenbrenner 2024",
+  "Liang et al. 2021" = "Liang et al 2023"
+)
+
 # Load human data
 load_human_ratings <- function() {
   rsx_path <- here("data", "rsx_evalr_rating.csv")
@@ -283,7 +289,7 @@ load_human_ratings <- function() {
 
   rsx |>
     filter(!is.na(label_paper)) |>
-    group_by(paper = label_paper, criteria) |>
+    group_by(paper = dplyr::recode(label_paper, !!!HUMAN_LABELS), criteria) |>
     summarise(
       midpoint = mean(as.numeric(middle_rating), na.rm = TRUE),
       lower = mean(as.numeric(lower_ci), na.rm = TRUE),
@@ -386,13 +392,11 @@ for (paper in c(focal_in_corpus, other_papers)) {
       }
     }
 
-    # Drop tier metrics for this appendix table to avoid cross-model inconsistencies
+    # Keep the seven percentile metrics that humans and models share, without the journal
+    # tiers and the criteria that only humans rated, and drop non-finite values
     combined_metrics <- combined_metrics |>
-      filter(!metric_display %in% c("tier_should", "tier_will"))
-
-    # Remove rows with missing metric labels or non-finite values (e.g., spurious rows)
-    combined_metrics <- combined_metrics |>
-      filter(!is.na(metric_display), is.finite(midpoint), is.finite(lower), is.finite(upper))
+      filter(metric_display %in% metric_order[1:7],
+             is.finite(midpoint), is.finite(lower), is.finite(upper))
 
     # Collapse duplicates (e.g., multiple human evaluators) before pivoting
     combined_metrics <- combined_metrics |>
