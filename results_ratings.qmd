@@ -285,12 +285,11 @@ load_all_llm <- function() {
 
       for (f in files) {
         result <- parse_response(f, model_name)
-        if (!is.null(result)) {
-          all_metrics[[length(all_metrics) + 1]] <- result$metrics
-          all_tiers[[length(all_tiers) + 1]] <- result$tiers
-          all_tokens[[length(all_tokens) + 1]] <- result$tokens
-          all_summaries[[length(all_summaries) + 1]] <- result$summary
-        }
+        if (is.null(result)) stop("Could not read ", f)  # do not drop an answer silently
+        all_metrics[[length(all_metrics) + 1]] <- result$metrics
+        all_tiers[[length(all_tiers) + 1]] <- result$tiers
+        all_tokens[[length(all_tokens) + 1]] <- result$tokens
+        all_summaries[[length(all_summaries) + 1]] <- result$summary
       }
     }
   }
@@ -666,8 +665,8 @@ if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
 #| label: newest-models
 #| include: false
 
-# Compare GPT-6.3 Astra and Claude Opus 5.6 with GPT-5 Pro on the human-rated
-# papers that all three rated (overall rating against the human mean).
+# Compare the models added in December 2026 with GPT-5 Pro on the human-rated papers
+# that all of them rated (overall rating against the human mean).
 newest <- c("GPT-6.3 Astra", "Claude Opus 5.6")
 newest_all <- llm_metrics |>
   filter(criteria == "overall", model %in% c("GPT-5 Pro", newest)) |>
@@ -683,8 +682,7 @@ bias_human <- function(model) mean(newest_human[[model]] - newest_human$human_mi
 spread <- function(column) sprintf("%.1f", sd(newest_human[[column]]))
 n_rated <- function(model) sum(!is.na(newest_all[[model]]))
 n_below_gpt5 <- function(model) sum(newest_all[[model]] < newest_all$`GPT-5 Pro`, na.rm = TRUE)
-rho_models <- c(rho_between("GPT-5 Pro", "GPT-6.3 Astra"), rho_between("GPT-5 Pro", "Claude Opus 5.6"),
-                rho_between("GPT-6.3 Astra", "Claude Opus 5.6"))
+rho_models <- combn(c("GPT-5 Pro", newest), 2, function(m) rho_between(m[1], m[2]))
 
 set.seed(42)
 newest_boot <- replicate(2000, {
@@ -694,11 +692,30 @@ newest_boot <- replicate(2000, {
 newest_ci <- apply(newest_boot, 1, function(x) {
   sprintf("[%.2f, %.2f]", quantile(x, 0.025, na.rm = TRUE), quantile(x, 0.975, na.rm = TRUE))
 })
+
+cap_tbl_newest <- sprintf(
+  "GPT-5 Pro and the models added in December 2026: overall ratings against the human mean, on the %d human-rated papers that all of them rated. The difference in rank correlation from GPT-5 Pro has a paired-bootstrap 95%% interval. Bias = LLM minus human mean. SD = standard deviation of the ratings (human mean: %s). The last column counts all papers rated lower than by GPT-5 Pro.",
+  nrow(newest_human), spread("human_mid"))
 ```
 
-**The newest models.** GPT-6.3 Astra and Claude Opus 5.6 were added in December 2026, with the same prompt and schema. GPT-6.3 Astra rated all `r n_rated("GPT-6.3 Astra")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). On the `r nrow(newest_human)` human-rated papers that these two and GPT-5 Pro all rated, the rank correlation with the human mean is `r sprintf("%.2f", rho_human("GPT-6.3 Astra"))` for GPT-6.3 Astra, `r sprintf("%.2f", rho_human("Claude Opus 5.6"))` for Claude Opus 5.6, and `r sprintf("%.2f", rho_human("GPT-5 Pro"))` for GPT-5 Pro. The paired-bootstrap 95% intervals for the difference from GPT-5 Pro are `r newest_ci[["GPT-6.3 Astra"]]` for GPT-6.3 Astra and `r newest_ci[["Claude Opus 5.6"]]` for Claude Opus 5.6, too wide to rank the three. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`.
+**The newest models.** GPT-6.3 Astra and Claude Opus 5.6 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra rated all `r n_rated("GPT-6.3 Astra")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the two with GPT-5 Pro. Their rank correlations with the human mean are similar, and the intervals for the difference from GPT-5 Pro are too wide to rank the models. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`.
 
-The level of the ratings differs more clearly (@fig-scatter-newest). GPT-6.3 Astra rates `r n_below_gpt5("GPT-6.3 Astra")` of its `r n_rated("GPT-6.3 Astra")` papers below GPT-5 Pro, and Claude Opus 5.6 `r n_below_gpt5("Claude Opus 5.6")` of `r n_rated("Claude Opus 5.6")`. Their mean bias against the human mean is `r sprintf("%+.1f", bias_human("GPT-6.3 Astra"))` and `r sprintf("%+.1f", bias_human("Claude Opus 5.6"))` points, compared with `r sprintf("%+.1f", bias_human("GPT-5 Pro"))` for GPT-5 Pro. Both are stricter than the human evaluators on claims, methods, communication, and open science, but not on advancing knowledge or global relevance (@fig-criteria-heatmap). They also use more of the scale: the standard deviation of their overall ratings is `r spread("GPT-6.3 Astra")` and `r spread("Claude Opus 5.6")`, against `r spread("GPT-5 Pro")` for GPT-5 Pro and `r spread("human_mid")` for the human mean. The compression seen in GPT-5 Pro is therefore not common to all models.
+```{r}
+#| label: tbl-newest
+#| tbl-cap: !expr cap_tbl_newest
+
+tibble(
+  Model = c("GPT-5 Pro", newest),
+  `Spearman ρ` = sprintf("%.2f", sapply(Model, rho_human)),
+  `Difference [95% CI]` = c("\u2014", sprintf("%+.2f %s", round(sapply(newest, rho_human) - rho_human("GPT-5 Pro"), 2) + 0, newest_ci[newest])),
+  Bias = sprintf("%+.1f", sapply(Model, bias_human)),
+  SD = sapply(Model, spread),
+  `Below GPT-5 Pro` = c("\u2014", sprintf("%d of %d", sapply(newest, n_below_gpt5), sapply(newest, n_rated)))
+) |>
+  knitr::kable(align = c("l", rep("r", 5)))
+```
+
+The level of the ratings differs more clearly (@fig-scatter-newest). Both models rate nearly every paper below GPT-5 Pro, and on average below the human mean. They are stricter than the human evaluators on claims, methods, communication, and open science, but not on advancing knowledge or global relevance (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
 
 **Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the two newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoff of Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
 

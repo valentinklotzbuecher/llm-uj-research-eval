@@ -244,11 +244,10 @@ load_all_llm <- function() {
 
       for (f in files) {
         result <- parse_response(f, model_name)
-        if (!is.null(result)) {
-          all_metrics[[length(all_metrics) + 1]] <- result$metrics
-          all_tiers[[length(all_tiers) + 1]] <- result$tiers
-          all_tokens[[length(all_tokens) + 1]] <- result$tokens
-        }
+        if (is.null(result)) stop("Could not read ", f)  # do not drop an answer silently
+        all_metrics[[length(all_metrics) + 1]] <- result$metrics
+        all_tiers[[length(all_tiers) + 1]] <- result$tiers
+        all_tokens[[length(all_tokens) + 1]] <- result$tokens
       }
     }
   }
