@@ -329,21 +329,20 @@ n_llm_papers <- n_distinct(llm_metrics$paper)
 llm_model_names <- unique(llm_metrics$model)
 llm_model_list <- paste(llm_model_names, collapse = ", ")
 
-# Papers with both human and LLM data
+# Papers with both human and LLM data. The agreement tables and Krippendorff's alpha
+# use all of them; a model with fewer responses contributes a smaller subset.
 matched_papers <- intersect(
  unique(metrics_human$paper),
  unique(llm_metrics$paper)
 )
 n_matched <- length(matched_papers)
 
-# Opus sample: papers evaluated by Claude Opus 4.6 AND humans
-# Agreement tables and Krippendorff alpha use this eligibility set;
-# models with missing responses contribute smaller subsets.
-opus_papers <- intersect(
-  llm_metrics |> filter(model == "Claude Opus 4.6") |> pull(paper) |> unique(),
-  unique(metrics_human$paper)
-)
-n_opus <- length(opus_papers)
+# Models that rated fewer of these papers, for the text
+n_overall <- llm_metrics |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
+  count(model)
+partial_models <- n_overall |> filter(n < n_matched - 1) |> arrange(desc(n))
+partial_list <- knitr::combine_words(sprintf("%s (%d)", partial_models$model, partial_models$n))
 
 # Cost summary
 cost_data <- llm_tokens |>
@@ -373,7 +372,7 @@ model_summary <- cost_data |>
   )
 ```
 
-We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_model_list`) against human expert reviews from [The Unjournal](https://unjournal.pubpub.org). Across all models, `r n_matched` papers have both human and LLM evaluations. Agreement metrics and Krippendorff's alpha below are computed on the `r n_opus`-paper matched sample with Claude Opus 4.6 evaluations, with each model contributing its available observations within that set. This is not necessarily a common intersection across all models; the N column reports actual row-specific availability.
+We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_model_list`) against human expert reviews from [The Unjournal](https://unjournal.pubpub.org). Across all models, `r n_matched` papers have both human and LLM evaluations. Agreement metrics and Krippendorff's alpha below use all of these papers, and each model contributes those it rated. Most models rated all of them or all but one. `r partial_list` rated fewer, so their rows rest on a selection of the papers and are not directly comparable with the rest. The N column reports the number for each row.
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
@@ -408,9 +407,9 @@ Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar
 #| label: scatter-data-prep
 #| include: false
 
-# Prepare scatter_data for tbl-agreement — restricted to common sample
+# Prepare scatter_data for tbl-agreement
 scatter_data <- llm_metrics |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
   inner_join(human_avg, by = "paper") |>
   mutate(
     diff = midpoint - human_mid,
@@ -431,7 +430,7 @@ scatter_data <- llm_metrics |>
 # For papers with ≥2 evaluators, assign E1/E2 by row order within paper,
 # then compute pairwise correlation and error metrics across all such papers.
 hh_pairs <- metrics_human |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
   select(paper, evaluator, mid) |>
   distinct() |>
   group_by(paper) |>
@@ -460,10 +459,11 @@ hh_baseline_row <- tibble(
 
 # Spearman-Brown correction factor.
 # LLM rho is computed against the k-rater human mean (smoother signal) while
-# rho_HH compares individual raters. Multiply raw rho_HL by sb_factor to
-# provide an assumption-dependent sensitivity adjustment.
+# rho_HH compares individual raters. The factor is an assumption-dependent
+# sensitivity adjustment. As in the main Results chapter, each table row uses the
+# mean panel size of its own papers; sb_factor is the one of the matched sample.
 k_raters <- metrics_human |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% hh_pairs$paper) |>
   group_by(paper) |>
   summarise(k = n_distinct(evaluator), .groups = "drop") |>
   summarise(k = mean(k)) |>
@@ -473,21 +473,17 @@ sb_factor <- sb_sensitivity_factor(hh_spearman, k_raters)
 # Table captions built as strings, in ASCII, so that the numbers resolve in every
 # output format (see results.qmd).
 cap_tbl_agreement <- paste0(
-  "Agreement between each LLM and human mean overall rating, matched sample (N = ", n_opus, "). ",
+  "Agreement between each LLM and human mean overall rating, on the human-rated papers that the model ",
+  "rated. **Matched sample (primary)**: the ", hh_n, " papers with at least 2 human raters, as in the H-H ",
+  "row. **Full sample (secondary)**: all ", n_matched, " human-rated papers. ",
   "**Spearman rho column**: for the H-H row this is individual-vs-individual rho (the reference, ",
   "already on the natural scale); for LLM rows it is rho vs. the human *mean* (upward-biased because ",
   "the mean is smoother than any individual rater). **rho adj.**: Spearman-Brown corrected to ",
-  "individual-rater-equivalent scale (x ", sprintf("%.2f", sb_factor), " for k = ", round(k_raters, 1),
-  " raters/paper), an assumption-dependent sensitivity adjustment using a shared reference factor. ",
+  "individual-rater-equivalent scale, an assumption-dependent sensitivity adjustment using each row's ",
+  "mean panel size (matched-sample factor ", sprintf("%.2f", sb_factor), " for k = ", round(k_raters, 1),
+  " raters/paper). ",
   "The H-H row has no rho adj. because no correction is needed. **95% CI**: Fisher-z. ",
   "Bias = LLM minus Human. A dagger marks N < 15: unreliable."
-)
-cap_tbl_agreement_full <- paste0(
-  "Agreement between each LLM and human mean overall rating, using each model's own maximum matched ",
-  "sample (not restricted to the common ", n_opus, "-paper set). Larger N per model but cross-model ",
-  "comparison is confounded by paper-set differences. Same column structure as @tbl-agreement: H-H ",
-  "Spearman rho is individual-vs-individual; LLM Spearman rho is vs. human mean (upward-biased); ",
-  "rho adj. is an approximate Spearman-Brown sensitivity adjustment using a shared reference factor."
 )
 
 # Fisher-z 95% CI for Spearman rho
@@ -499,7 +495,7 @@ spearman_ci95 <- function(rho, n) {
 }
 ```
 
-**Agreement metrics.** We report Spearman *ρ*, MAE, mean bias, and Pearson *r*. The **H–H row** shows individual-vs-individual *ρ* — it is already on the natural scale and serves as the reference. **LLM rows** show *ρ* against the human *mean* rating (of `r round(k_raters, 1)` raters/paper), which is upward-biased relative to H–H because averaging suppresses noise. The **ρ adj.** column applies the Spearman-Brown correction to LLM rows only (×`r sprintf("%.2f", sb_factor)`), as an approximate sensitivity analysis. Classical reliability assumptions, rank transformation, unequal panel sizes, and differing paper subsets limit its interpretation as an individual-rater comparison.
+**Agreement metrics.** We report Spearman *ρ*, MAE, mean bias, and Pearson *r*. The **H–H row** shows individual-vs-individual *ρ* — it is already on the natural scale and serves as the reference. **LLM rows** show *ρ* against the human *mean* rating (of `r round(k_raters, 1)` raters/paper), which is upward-biased relative to H–H because averaging suppresses noise. The **ρ adj.** column applies the Spearman-Brown correction to LLM rows only (×`r sprintf("%.2f", sb_factor)` in the matched sample), as an approximate sensitivity analysis. Classical reliability assumptions, rank transformation, unequal panel sizes, and differing paper subsets limit its interpretation as an individual-rater comparison.
 
 ```{r}
 #| label: tbl-agreement
@@ -516,6 +512,7 @@ if (nrow(scatter_data) > 0) {
       summarise(
         N           = n(),
         raw_rho     = cor(human_mid, midpoint, method = "spearman", use = "complete.obs"),
+        adj_rho     = raw_rho * sb_sensitivity_factor(hh_spearman, mean(n_human)),
         `Pearson r` = round(cor(human_mid, midpoint, use = "complete.obs"), 3),
         `Mean bias` = sprintf("%+.1f", mean(midpoint - human_mid, na.rm = TRUE)),
         MAE         = sprintf("%.1f", mean(abs(midpoint - human_mid), na.rm = TRUE)),
@@ -525,7 +522,7 @@ if (nrow(scatter_data) > 0) {
       mutate(
         flag           = ifelse(N < MIN_N, "†", ""),
         `Spearman ρ` = sprintf("%.3f%s", raw_rho, flag),
-        `ρ adj.`  = sprintf("%.3f%s", raw_rho * sb_factor, flag),
+        `ρ adj.`  = sprintf("%.3f%s", adj_rho, flag),
         `95% CI`       = mapply(spearman_ci95, raw_rho, N)
       ) |>
       select(Model, N, `Spearman ρ`, `ρ adj.`, `95% CI`,
@@ -548,118 +545,25 @@ if (nrow(scatter_data) > 0) {
     MAE            = sprintf("%.1f", hh_mae)
   )
 
-  n_matched <- nrow(llm_matched)
-  n_full    <- nrow(llm_full)
+  rows_matched <- nrow(llm_matched)
+  rows_full    <- nrow(llm_full)
 
   agreement_tbl <- bind_rows(hh_row, llm_matched, llm_full)
 
   knitr::kable(agreement_tbl, align = c("l", rep("r", ncol(agreement_tbl) - 1))) |>
     kableExtra::row_spec(1, bold = TRUE, background = "#f0f8f0") |>
     kableExtra::pack_rows(
-      sprintf("Restricted sample — available subset of %d H–H papers", hh_n),
-      1, 1 + n_matched, bold = TRUE, italic = FALSE, color = "black"
+      sprintf("Matched sample: same %d papers as H-H baseline (primary)", hh_n),
+      1, 1 + rows_matched, bold = TRUE, italic = FALSE, color = "black"
     ) |>
     kableExtra::pack_rows(
-      sprintf("Full Opus 4.6 sample — each model's own N (up to %d; secondary)", n_opus),
-      2 + n_matched, 1 + n_matched + n_full, bold = FALSE, italic = TRUE
+      sprintf("Full sample: all %d human-rated papers (secondary)", n_matched),
+      2 + rows_matched, 1 + rows_matched + rows_full, bold = FALSE, italic = TRUE
     )
 }
 ```
 
-@tbl-agreement is organised in two groups. The **primary matched-sample group** restricts LLM rows to the `r hh_n`-paper H–H eligibility set that have ≥2 human raters — each model contributes only the available papers in this set, so actual denominators and paper identities can differ across rows. The **secondary full-sample group** uses each model's own maximum N (up to `r n_opus`), which increases power at the cost of cross-row comparability. **Spearman ρ** is upward-biased relative to ρ_HH because LLMs are evaluated against the mean of `r round(k_raters, 1)` human raters; **ρ adj.** applies the Spearman-Brown correction (×`r sprintf("%.2f", sb_factor)`) as a sensitivity analysis relative to H–H *ρ* = `r sprintf("%.3f", hh_spearman)`. The appendix uses a shared reference factor; it is not a model-specific matched-panel adjustment. 95% CIs (Fisher-z) are wide at these sample sizes. Models with N < 15 (†) are unreliable.
-
-@tbl-agreement-full repeats the same structure using each model's own maximum matched sample.
-
-```{r}
-#| label: tbl-agreement-full
-#| tbl-cap: !expr cap_tbl_agreement_full
-
-if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
-
-  scatter_full <- llm_metrics |>
-    filter(criteria == "overall") |>
-    inner_join(human_avg |> select(paper, human_mid), by = "paper") |>
-    filter(!is.na(human_mid), !is.na(midpoint))
-
-  # HH baseline on all matched papers (not restricted to opus_papers)
-  hh_pairs_full <- metrics_human |>
-    filter(criteria == "overall", paper %in% unique(scatter_full$paper)) |>
-    select(paper, evaluator, mid) |>
-    distinct() |>
-    group_by(paper) |>
-    filter(n() >= 2) |>
-    mutate(slot = paste0("E", row_number())) |>
-    ungroup() |>
-    pivot_wider(names_from = slot, values_from = c(mid, evaluator)) |>
-    filter(!is.na(mid_E1), !is.na(mid_E2))
-
-  hh_rho_full <- round(cor(hh_pairs_full$mid_E1, hh_pairs_full$mid_E2,
-                             method = "spearman"), 3)
-
-  k_full <- metrics_human |>
-    filter(criteria == "overall", paper %in% unique(scatter_full$paper)) |>
-    group_by(paper) |>
-    summarise(k = n_distinct(evaluator), .groups = "drop") |>
-    summarise(k = mean(k)) |>
-    pull(k)
-  sb_full <- sb_sensitivity_factor(hh_rho_full, k_full)
-
-  lfl_set_full <- hh_pairs_full$paper  # papers with >=2 human raters in full matched set
-
-  model_agreement_rows_full <- function(df) {
-    df |>
-      group_by(Model = model) |>
-      summarise(
-        N           = n(),
-        raw_rho     = cor(human_mid, midpoint, method = "spearman", use = "complete.obs"),
-        `Pearson r` = round(cor(human_mid, midpoint, use = "complete.obs"), 3),
-        `Mean bias` = sprintf("%+.1f", mean(midpoint - human_mid, na.rm = TRUE)),
-        MAE         = sprintf("%.1f", mean(abs(midpoint - human_mid), na.rm = TRUE)),
-        .groups     = "drop"
-      ) |>
-      arrange(desc(raw_rho)) |>
-      mutate(
-        flag           = ifelse(N < 15, "†", ""),
-        `Spearman ρ` = sprintf("%.3f%s", raw_rho, flag),
-        `ρ adj.`  = sprintf("%.3f%s", raw_rho * sb_full, flag),
-        `95% CI`       = mapply(spearman_ci95, raw_rho, N)
-      ) |>
-      select(Model, N, `Spearman ρ`, `ρ adj.`, `95% CI`,
-             `Pearson r`, `Mean bias`, MAE)
-  }
-
-  llm_matched_full <- model_agreement_rows_full(scatter_full |> filter(paper %in% lfl_set_full))
-  llm_all_full     <- model_agreement_rows_full(scatter_full)
-
-  hh_row_full <- tibble(
-    Model               = "Human–Human",
-    N                   = nrow(hh_pairs_full),
-    `Spearman ρ` = sprintf("%.3f", hh_rho_full),
-    `ρ adj.`  = "—",
-    `95% CI`            = spearman_ci95(hh_rho_full, nrow(hh_pairs_full)),
-    `Pearson r`         = round(cor(hh_pairs_full$mid_E1, hh_pairs_full$mid_E2), 3),
-    `Mean bias`         = "—",
-    MAE                 = "—"
-  )
-
-  n_mf <- nrow(llm_matched_full)
-  n_af <- nrow(llm_all_full)
-
-  tbl_full <- bind_rows(hh_row_full, llm_matched_full, llm_all_full)
-
-  knitr::kable(tbl_full, align = c("l", rep("r", ncol(tbl_full) - 1))) |>
-    kableExtra::row_spec(1, bold = TRUE, background = "#f0f8f0") |>
-    kableExtra::pack_rows(
-      sprintf("Restricted sample — available subset of %d H–H papers", nrow(hh_pairs_full)),
-      1, 1 + n_mf, bold = TRUE, italic = FALSE, color = "black"
-    ) |>
-    kableExtra::pack_rows(
-      "Full per-model sample — each model's own maximum N (secondary)",
-      2 + n_mf, 1 + n_mf + n_af, bold = FALSE, italic = TRUE
-    ) |>
-    kableExtra::footnote(symbol = "† N < 15 papers; estimates unreliable.")
-}
-```
+@tbl-agreement is organised in two groups, as in the main Results chapter. The **primary matched sample** uses the `r hh_n` papers with at least two human raters, so the models that rated all of them are compared on the same papers as the H–H row. The **secondary full sample** adds the papers with a single human rater. **Spearman ρ** is upward-biased relative to ρ_HH because LLMs are evaluated against the mean of `r round(k_raters, 1)` human raters; **ρ adj.** applies the Spearman-Brown correction (×`r sprintf("%.2f", sb_factor)` in the matched sample) as a sensitivity analysis relative to H–H *ρ* = `r sprintf("%.3f", hh_spearman)`. 95% CIs (Fisher-z) are wide at these sample sizes. Models with N < 15 (†) are unreliable.
 
 ```{r}
 #| label: newest-models
@@ -749,7 +653,7 @@ ggplot(newest_long, aes(x = human_mid, y = midpoint, fill = model)) +
 
 ```{r}
 #| label: tbl-human-baseline
-#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both retain individual human ratings within the set of papers rated by Claude Opus 4.6; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
+#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both use the individual human ratings of all human-rated papers; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
 #| code-fold: true
 
 if (requireNamespace("irr", quietly = TRUE)) {
@@ -768,7 +672,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   # Compute human-human alpha (each evaluator as separate rater)
   compute_hh_alpha <- function(criterion) {
     human_wide <- metrics_human |>
-      filter(criteria == criterion, paper %in% opus_papers) |>
+      filter(criteria == criterion, paper %in% matched_papers) |>
       select(paper, evaluator, mid) |>
       distinct() |>
       pivot_wider(names_from = paper, values_from = mid)
@@ -788,7 +692,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   compute_hl_alpha <- function(criterion, model_name) {
     # Individual human ratings: rows = evaluators, cols = papers
     human_wide <- metrics_human |>
-      filter(criteria == criterion, paper %in% opus_papers) |>
+      filter(criteria == criterion, paper %in% matched_papers) |>
       select(paper, evaluator, mid) |>
       distinct() |>
       pivot_wider(names_from = paper, values_from = mid)
@@ -798,7 +702,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
 
     # LLM ratings as a named vector over the same papers
     llm_vals <- llm_metrics |>
-      filter(criteria == criterion, model == model_name, paper %in% opus_papers) |>
+      filter(criteria == criterion, model == model_name, paper %in% matched_papers) |>
       select(paper, midpoint) |>
       distinct()
 
@@ -821,7 +725,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   # Get unique LLM models and their paper counts (to flag low-N columns)
   llm_models <- unique(llm_metrics$model)
   model_n_df <- llm_metrics |>
-    filter(criteria == "overall", paper %in% opus_papers) |>
+    filter(criteria == "overall", paper %in% matched_papers) |>
     group_by(model) |>
     summarise(n = n_distinct(paper), .groups = "drop")
   model_n_map <- setNames(model_n_df$n, model_n_df$model)
