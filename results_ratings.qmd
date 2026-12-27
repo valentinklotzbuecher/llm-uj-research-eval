@@ -632,6 +632,8 @@ cap_tbl_newest <- sprintf(
   nrow(newest_human), spread("human_mid"))
 ```
 
+*The next three paragraphs, @tbl-newest and @fig-scatter-newest were added by an AI agent (Claude Code) in December 2026, at Valentin Klotzbücher's request.*
+
 **The newest models.** GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra and Claude Fable 5.2 rated all `r n_rated("Claude Fable 5.2")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the three with GPT-5 Pro. Claude Fable 5.2 has the highest rank correlation with the human mean, but all three intervals for the difference from GPT-5 Pro include zero. Pearson's *r* is higher for all three than for GPT-5 Pro, by `r sprintf("%.2f", min(diff_r$diff))` to `r sprintf("%.2f", max(diff_r$diff))`, with intervals that lie almost entirely above zero. On the `r nrow(two_raters)` papers with at least two human raters, however, all intervals include zero for both measures. GPT-5 Pro also has the lowest mean absolute error (@tbl-agreement). Whether a newer model agrees better with the human evaluators therefore depends on the measure and on the papers. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`. The highest is between Claude Opus 5.6 and Claude Fable 5.2, which put the papers in almost the same order.
 
 ```{r}
