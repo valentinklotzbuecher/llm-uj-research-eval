@@ -109,6 +109,6 @@ source edits need an explicit render before a publication update.
 - **One maintained source:** `working-paper` holds the manuscript, analysis, tools, and documentation. Other editions and branches are historical snapshots or temporary work; see [the branch policy](WORKING_PAPER_STRATEGY.md).
 - Active branch: `working-paper`
 - Main manuscript: one-shot, structured LLM-vs-human evaluation working paper
-- Included models in current results pipeline: GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, GPT-4o-mini, Claude Sonnet 4, Claude Opus 4.6, Claude Opus 5.6 (59 of 60 papers, one declined), Claude Fable 5.2, Gemini 2.0 Flash
+- Included models in current results pipeline: GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, GPT-6.2 Sol Pro (GPT-6.2 Sol in Pro mode, 56 of 60 papers so far), GPT-4o-mini, Claude Sonnet 4, Claude Opus 4.6, Claude Opus 5.6 (59 of 60 papers, one declined), Claude Fable 5.2, Gemini 2.0 Flash
 - Main comparison: 55 human-matched GPT-5 Pro papers, 48 with at least two evaluators. Critique analysis: 12 eligible GPT-5.2 Pro pairings after two documented identity exclusions.
 - Human agreement is a noisy reference; the present analysis does not establish equivalence to another expert evaluator. Model-specific sample availability limits comparisons across models.

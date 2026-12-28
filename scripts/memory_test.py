@@ -32,11 +32,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-MODELS = {  # provider, name, USD per million input and output tokens, rank correlation with the PDF (Table A.2, 55 papers)
-    "gpt-6.3-astra": ("openai", "GPT-6.3 Astra", 8, 40, 0.52),
-    "gpt-6.2-sol": ("openai", "GPT-6.2 Sol", 2, 10, None),
-    "claude-opus-5-6": ("anthropic", "Claude Opus 5.6", 4, 20, 0.56),
-    "claude-fable-5-2": ("anthropic", "Claude Fable 5.2", 8, 40, 0.60),
+MODELS = {  # provider, name, USD per million input and output tokens, rank correlation with the PDF (Table A.2, all papers)
+    "gpt-6.3-astra": ("openai", "GPT-6.3 Astra", 8, 40, "0.52"),
+    "gpt-6.2-sol": ("openai", "GPT-6.2 Sol", 2, 10, "0.51 in Pro mode"),
+    "claude-opus-5-6": ("anthropic", "Claude Opus 5.6", 4, 20, "0.56"),
+    "claude-fable-5-2": ("anthropic", "Claude Fable 5.2", 8, 40, "0.60"),
 }
 EFFORT, MAX_TOKENS, AT_ONCE = "high", 16000, 12  # the effort is the one of the runs with the PDFs
 OUT = pathlib.Path("results/20261227_memory_test")
@@ -380,7 +380,7 @@ def report(answers, humans):
                   f"    exact hits                     {hits()} of {n}, by luck about {luck:.0f}",
                   f"  Own rating, from the title only  {fit(own)}",
                   f"  Memory minus own rating          {correlation(guess, both) - correlation(own, both):+.2f} [{d_low:+.2f} to {d_high:+.2f}]",
-                  "  Own rating, with the PDF         " + (f"rank correlation {with_pdf:.2f} (Table A.2)" if with_pdf else "not run yet"),
+                  "  Own rating, with the PDF         " + (f"rank correlation {with_pdf} (Table A.2)" if with_pdf else "not run yet"),
                   "  Signs that it knows the ratings  " + ("; ".join(signs) or "none")]
         if claimed:
             quotes.append(f"\n  {name}, {len(claimed)} in all")

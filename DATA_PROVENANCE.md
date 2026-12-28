@@ -5,7 +5,7 @@
 > analysis. Current Results chapters read human data from
 > `data/rsx_evalr_rating.csv`, `data/research.csv`, and `data/UJ_map.csv`, and
 > model responses from the directories listed in each chapter's
-> `model_dirs` (eleven since December 2026, three of them for GPT-6.3 Astra).
+> `model_dirs` (twelve since December 2026, three of them for GPT-6.3 Astra).
 > `setup_params.R` sets paths; it does not load those datasets.
 > See [the project review](docs/project_review_2026-09-07.md) for current
 > denominator checks and remaining provenance work. Historical notes and
