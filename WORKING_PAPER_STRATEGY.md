@@ -43,7 +43,7 @@ The branch names below identify historical work, not a list of editions to sync.
 | `main` | Earlier project site and cloud setup. The issue-comparison tool now accepts the environment key and preserves results on dry runs. The old annotation monitor stays historical. |
 | `project` | Earlier proposal and site links, also in main's history. The live project site is deployed separately. |
 | `chatgpt-plan-headless-evals` | Same snapshot as main before its December cloud setup change. |
-| `main-sync-fix` | PR #2 targets the old default. Its harvester flag fix is already in working-paper (516c8d2). |
+| `main-sync-fix` | PR #2 targets the old default. Its harvester flag fix is already in working-paper (516c8d4). |
 | `ai-governance-prioritization-2026-10-02` | October shortlist, synthesis and individual research briefs. Keep as provenance. Ongoing prioritization lives in uj-prioritization. |
 | `codex/fix-project-signposting` | Historical cross-site notices superseded by the current hosting plan. |
 | `codex/concordance-terra-sol-three-paper` | Concordance pilot history already included in working-paper. |
