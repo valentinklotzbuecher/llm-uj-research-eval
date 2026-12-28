@@ -1,4 +1,4 @@
-"""Run the two evaluation scripts from start to end against a local stand-in for the paid APIs."""
+"""Run the three evaluation scripts from start to end against a local stand-in for the paid APIs."""
 import importlib.util
 import json
 import os
@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from fake_model_apis import FakeApis  # noqa: E402
 
 ASTRA = "results/20261224_gpt-6.3-astra_modular_v2_remaining49"
+SOL = "results/20261227_gpt-6.2-sol-pro_modular_v2"
 PAPERS = ["Angrist_et_al._2023", "Bettle_2023", "Hill_et_al._2024", "Xing_et_al._2023"]
 missing = [m for m in ("anthropic", "openai", "pandas") if importlib.util.find_spec(m) is None]
 
@@ -25,7 +26,7 @@ class RunScripts(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo = pathlib.Path(folder.name) / "repo"
-        for name in ("methods.qmd", "track_llm_run.py", "scripts/run_claude_benchmark.py", "results/llm_runs_metadata.csv",
+        for name in ("methods.qmd", "track_llm_run.py", "scripts/run_claude_benchmark.py", "scripts/run_sol_pro.py", "results/llm_runs_metadata.csv",
                      f"{ASTRA}/run_evaluation.py", f"{ASTRA}/system_prompt.txt"):
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, self.repo / name)
@@ -160,6 +161,58 @@ class RunScripts(unittest.TestCase):
         self.assertEqual(self.api.count("POST", "/v1/responses"), 4)
         self.assertEqual(len(list((self.repo / ASTRA / "json").iterdir())), 4)
         self.assertEqual((self.repo / "results/.file_cache.json").read_bytes(), before)
+
+    def sol(self, *args):
+        return self.run_script("scripts/run_sol_pro.py", *args, cwd="/")
+
+    def prepare_sol(self):
+        """Six papers, of which the first run has already paid one, and their lengths from the Astra run."""
+        papers = PAPERS + ["Carson_et_al._2023", "Green_et_al._2025"]
+        for paper in papers:
+            (self.repo / f"papers/{paper}.pdf").write_bytes(b"%PDF-1.4 " + paper.encode())
+            subprocess.run(["git", "add", f"papers/{paper}.pdf"], cwd=self.repo, check=True)
+            (self.repo / f"{ASTRA}/json/{paper}.response.json").write_text('{"usage": {"input_tokens": 50000}}')
+        paid = SOL + "/json/Angrist_et_al._2023.response.json"
+        (self.repo / paid).parent.mkdir(parents=True)
+        shutil.copy(ROOT / paid, self.repo / paid)
+        self.jobs = lambda: self.api.count("POST", "/v1/responses")
+
+    def test_sol_pro_three_papers_then_the_others(self):
+        self.prepare_sol()
+        code, out = self.sol()
+        self.assertIn("1 of 6 papers done, 0 at OpenAI, 5 to send, $0.34 spent", out)
+        code, out = self.sol("--all")
+        self.assertEqual(code, 1)
+        self.assertIn("Please add a limit", out)
+        self.assertEqual(self.api.log, [])
+
+        self.api.over_limit = 1  # one job is accepted and then turned away: it is sent again
+        code, out = self.sol("--all", "--limit", "1.2")  # enough for two more papers
+        self.assertEqual(code, 0, out)
+        self.assertIn("it is sent again", out)
+        self.assertIn("3 of 6 papers done, 0 at OpenAI", out)
+        self.assertEqual(self.jobs(), 3)
+        code, out = self.sol("--all", "--limit", "20")
+        self.assertEqual(code, 0, out)
+        self.assertIn("overall 70 (55-85), read 2.9 times, $0.31", out)
+        self.assertIn("Pro mode is at work", out)
+        self.assertIn("6 of 6 papers done", out)
+        self.assertEqual(self.jobs(), 6)  # five papers, one of them twice; the paid one is taken over
+        lines = (self.repo / "results/llm_runs_metadata.csv").read_text().splitlines()
+        self.assertEqual([line.endswith("completed") for line in lines if "sol-pro-direct" in line], [True])
+        code, out = self.sol("--all", "--limit", "20")
+        self.assertIn("Nothing left to do", out)
+        self.assertEqual(self.jobs(), 6)
+
+    def test_sol_pro_stops_when_papers_are_read_only_once(self):
+        self.prepare_sol()
+        self.api.sol_readings = 1.01
+        for _ in range(2):  # starting it again sends nothing more
+            code, out = self.sol("--all", "--limit", "20")
+            self.assertEqual(code, 1)
+            self.assertIn("That is not Pro mode", out)
+            self.assertNotIn("Pro mode is at work", out)
+            self.assertEqual(self.jobs(), 3)
 
 
 if __name__ == "__main__":

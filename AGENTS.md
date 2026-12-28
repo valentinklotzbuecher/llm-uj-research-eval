@@ -454,8 +454,15 @@ The script produces detailed JSON with:
 evaluates one paper as a direct call, then `--all` sends the rest as half-price batches. Without an
 option it only shows what is left. It creates and registers the run itself and never sends a paper
 twice. `--model claude-fable-5-2` and `--effort max` are runs of their own.
-`tests/test_model_run_scripts.py` runs it, and the resumable GPT-6.3 Astra runner, from start to end
-against a local stand-in for the APIs, at no cost.
+`tests/test_model_run_scripts.py` runs it, the GPT-6.2 Sol script below and the resumable GPT-6.3 Astra
+runner from start to end against a local stand-in for the APIs, at no cost.
+
+**GPT-6.2 Sol in Pro mode:** `python scripts/run_sol_pro.py` shows what is left and its price and sends
+nothing; `--all --limit USD` sends the papers at normal speed. It stops by itself if papers are read only
+once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
+`results/20261227_gpt-6.2-sol-pro_modular_v2/` say "pro", but 59 of the 60 count as ordinary GPT-6.2 Sol (see
+the README there). So do not combine Pro mode with a completion window, and compare `usage.input_tokens` with
+the length of the paper before calling a run Pro mode.
 
 **What the models remember of the human ratings:** `python scripts/memory_test.py` prints the result from
 the stored answers in `results/20261227_memory_test/` and sends nothing; Appendix A computes its table from

@@ -1,11 +1,15 @@
-# GPT-6.2 Sol, requested in Pro mode
+# GPT-6.2 Sol, requested in Pro mode but answered as in ordinary mode
 
 Evaluations of all 60 papers from 27 December 2026, with the prompt, answer format and effort (high) of the runs with the other new models. `run_evaluation.py` is the script that was used.
 
-**Not settled: whether Pro mode did its extra work for 59 of the 60 papers.** Do not report this run as Pro mode until it is.
+**Do not report this run as Pro mode.** Pro mode goes over a paper several times and combines the results. OpenAI counted that for one paper only:
 
-- The test paper, Angrist et al. (2023), was sent at normal speed. OpenAI counted 2.9 times the paper's length as input, so Pro mode went over it several times.
-- The other 59 papers were sent as background jobs with an 8-hour window, at a lower price. Each answer says `"mode": "pro"`, but OpenAI counted one reading of the paper and one answer, as in ordinary mode.
-- Either Pro mode did not run in that window, or the count is too low. OpenAI had counted too little for Pro answers in background mode before and [said on 6 October 2026](https://community.openai.com/t/api-pro-background-true-no-cache-low-input-tokens/1396583) that this was fixed. Its documentation does not say whether Pro mode works with the 8-hour window.
+- The test paper, Angrist et al. (2023), was sent at normal speed. OpenAI counted 2.9 times the paper's length as input.
+- The other 59 papers were sent as background jobs with an 8-hour window, at a lower price. Each answer says `"mode": "pro"`, but OpenAI counted one reading of the paper and one answer.
+- OpenAI's usage page for the account shows the same. It has about 4.9 million tokens for this model on that day, which is one reading of each paper plus the answers. With Pro mode it would have been about 13 million.
 
-The cost in the run registry (6.61 USD) follows from these counts. No page of the paper uses this run yet.
+OpenAI's documentation does not say whether Pro mode works with the 8-hour window. What happened on its side cannot be seen from here. It booked and charged ordinary use, so the 59 answers count as ordinary GPT-6.2 Sol at high effort.
+
+`scripts/run_sol_pro.py` repeats the 59 papers at normal speed, in a run of its own (`gpt-6.2-sol-pro-direct`). It checks how often each paper was read.
+
+The cost in the run registry (6.61 USD) follows from the counted tokens. No page of the paper uses this run yet.

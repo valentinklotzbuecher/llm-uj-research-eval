@@ -33,6 +33,8 @@ class FakeApis:
         self.settings = []  # model and effort of every accepted Claude request
         self.batch_outcome = {}  # custom_id -> "refusal", "cut", "errored" or "broken"; one time each
         self.polls_until_done = 1
+        self.sol_readings = 2.9  # how often GPT-6.2 Sol goes over a paper in Pro mode
+        self.over_limit = 0  # so many accepted jobs fail because of too many tokens per minute
 
     def __enter__(self):
         api = self
@@ -124,9 +126,17 @@ class FakeApis:
             request = json.loads(body)
             if request["input"][1]["content"][0]["file_id"] not in self.files:
                 return http.send({"error": {"message": "No such file", "type": "invalid_request_error", "code": "not_found"}}, 404)
+            sol = {"mode": "pro", "effort": "high", "summary": "auto"}
+            if request["model"] == "gpt-6.2-sol" and (request["reasoning"] != sol or not request["background"] or "background_options" in request
+                                                      or request["text"]["format"]["type"] != "json_schema"):
+                return http.send({"error": {"message": "not Pro mode at normal speed", "type": "invalid_request_error", "code": "x"}}, 400)
             self.responses[f"resp_{number}"] = request
             return http.send(self.response(f"resp_{number}", "queued"))
         if path.startswith("/v1/responses/"):
+            if self.over_limit:
+                self.over_limit -= 1
+                failed = {"status": "failed", "output": [], "usage": None, "error": {"code": "rate_limit_exceeded", "message": "tokens per min"}}
+                return http.send(dict(self.response(path.split("/")[3], "completed"), **failed))
             return http.send(self.response(path.split("/")[3], "completed"))
         return http.send({"error": {"message": f"not part of the test server: {path}"}}, 404)
 
@@ -171,10 +181,11 @@ class FakeApis:
     def response(self, response_id, status):
         request = self.responses[response_id]
         done = status == "completed"
+        tokens_in = int(50000 * self.sol_readings) if request["model"] == "gpt-6.2-sol" else 50000
         return {"id": response_id, "object": "response", "created_at": 0, "status": status, "model": request["model"], "error": None,
                 "incomplete_details": None, "instructions": None, "metadata": {}, "parallel_tool_calls": True, "temperature": 1.0,
-                "tool_choice": "auto", "tools": [], "top_p": 1.0, "background": True,
+                "tool_choice": "auto", "tools": [], "top_p": 1.0, "background": True, "reasoning": request.get("reasoning"),
                 "output": [{"id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
                             "content": [{"type": "output_text", "text": evaluation(), "annotations": []}]}] if done else [],
-                "usage": {"input_tokens": 50000, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 2000,
-                          "output_tokens_details": {"reasoning_tokens": 300}, "total_tokens": 52000} if done else None}
+                "usage": {"input_tokens": tokens_in, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 2000,
+                          "output_tokens_details": {"reasoning_tokens": 300}, "total_tokens": tokens_in + 2000} if done else None}
