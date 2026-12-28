@@ -10,6 +10,6 @@ Evaluations of all 60 papers from 27 December 2026, with the prompt, answer form
 
 OpenAI's documentation does not say whether Pro mode works with the 8-hour window. What happened on its side cannot be seen from here. It booked and charged ordinary use, so the 59 answers count as ordinary GPT-6.2 Sol at high effort.
 
-`scripts/run_sol_pro.py` repeats the 59 papers at normal speed, in a run of its own (`gpt-6.2-sol-pro-direct`). It checks how often each paper was read.
+`scripts/run_sol_pro.py` repeated the 59 papers at normal speed on 28 December, in a run of its own: `results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`. The paper uses that run, not this one.
 
-The cost in the run registry (6.61 USD) follows from the counted tokens. No page of the paper uses this run yet.
+The cost in the run registry (6.61 USD) follows from the counted tokens.

@@ -457,8 +457,10 @@ twice. `--model claude-fable-5-2` and `--effort max` are runs of their own.
 runner from start to end against a local stand-in for the APIs, at no cost.
 
 **GPT-6.2 Sol in Pro mode:** `python scripts/run_sol_pro.py` shows what is left and its price and sends
-nothing; `--all --limit USD` sends the papers at normal speed. It stops by itself if papers are read only
-once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
+nothing; `--all --limit USD` sends the papers at normal speed. Its run,
+`results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`, is "GPT-6.2 Sol Pro" in the paper. It has 56 of the 60
+papers: the credit ran out before the four with the most input tokens. The script stops by itself if papers are read
+only once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
 `results/20261227_gpt-6.2-sol-pro_modular_v2/` say "pro", but 59 of the 60 count as ordinary GPT-6.2 Sol (see
 the README there). So do not combine Pro mode with a completion window, and compare `usage.input_tokens` with
 the length of the paper before calling a run Pro mode.
@@ -620,7 +622,7 @@ All R figures use `theme_uj()` (defined in each results file) with:
 
 - **Two-language architecture**: Python handles API calls and structured extraction; R handles statistical analysis and visualization. The bridge is primarily raw JSON responses plus derived tabular summaries.
 - **Structured outputs**: The JSON Schema approach ensures every paper gets rated on identical metrics with enforced types and bounds, making comparisons clean.
-- **Multi-provider evaluation**: Nine models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
+- **Multi-provider evaluation**: Ten models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
 - **Rate limiting design**: The `TokenPacer` class proactively sleeps before calls based on token history, avoiding 429 errors rather than just reacting to them.
 - **Credible intervals**: Both LLM and human evaluators provide 90% credible intervals (lower_bound, midpoint, upper_bound) to quantify uncertainty.
 - **Ground truth**: Journal tier predictions have verifiable outcomes (where the paper actually publishes), enabling model calibration analysis.

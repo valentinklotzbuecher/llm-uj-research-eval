@@ -43,6 +43,7 @@ MODEL_COLORS <- c(
   "GPT-5 Pro"        = "#E8722A",   # saffron orange (focal)
   "GPT-5.2 Pro"      = "#D62839",   # bright crimson
   "GPT-6.3 Astra"    = "#334155",   # dark slate
+  "GPT-6.2 Sol Pro"  = "#BE185D",   # raspberry
   "GPT-4o-mini"      = "#17B890",   # vivid teal
   "Claude Sonnet 4"  = "#A855F7",   # vivid purple
   "Claude Opus 4.6"  = "#7C3AED",   # deep violet
@@ -89,6 +90,7 @@ pricing <- tribble(
   "GPT-5 Pro",         15.00,        120.00,        NA,                 NA,
   "GPT-5.2 Pro",       21.00,        168.00,        NA,                 NA,
   "GPT-6.3 Astra",     8.00,         40.00,         10.00,              0.40,
+  "GPT-6.2 Sol Pro",   2.00,         10.00,         2.50,               0.10,
   "GPT-4o-mini",       0.15,         0.60,          NA,                 NA,
   "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
   "Claude Opus 4.6",   5.00,         25.00,         NA,                 NA,
@@ -186,6 +188,8 @@ model_dirs <- list(
   "20261224_gpt-6.3-astra_modular_v2_1paper_test" = "GPT-6.3 Astra",
   "20261224_gpt-6.3-astra_modular_v2_10paper" = "GPT-6.3 Astra",
   "20261224_gpt-6.3-astra_modular_v2_remaining49" = "GPT-6.3 Astra",
+  # GPT-6.2 Sol in Pro mode
+  "20261228_gpt-6.2-sol-pro-direct_modular_v2" = "GPT-6.2 Sol Pro",
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
@@ -379,7 +383,7 @@ We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_mode
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
-**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache. Claude Opus 5.6 and Claude Fable 5.2 are costed at half the listed price, which Anthropic charges for batches, except for one paper each that was sent as a direct call.
+**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, GPT-6.2 Sol Pro, Claude Opus 5.6, and Claude Fable 5.2 run with `reasoning` = high). The input of GPT-6.3 Astra and GPT-6.2 Sol Pro is costed at OpenAI's prompt-cache rates where the API used the cache. For GPT-6.2 Sol Pro it includes every reading of a paper in Pro mode ([Methods](methods.qmd)). OpenAI's higher rates for requests above 272,000 input tokens are not applied, because no single reading is that long. Claude Opus 5.6 and Claude Fable 5.2 are costed at half the listed price, which Anthropic charges for batches, except for one paper each that was sent as a direct call.
 
 ```{r}
 #| label: tbl-cost-overview
@@ -404,7 +408,7 @@ if (nrow(llm_tokens) > 0) {
 }
 ```
 
-Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6, Claude Opus 5.6, Claude Fable 5.2) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
+Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, GPT-6.2 Sol Pro, Claude Opus 4.6, Claude Opus 5.6, Claude Fable 5.2) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
 
 ```{r}
 #| label: scatter-data-prep
@@ -574,7 +578,7 @@ if (nrow(scatter_data) > 0) {
 
 # Compare the models added in December 2026 with GPT-5 Pro on the human-rated papers
 # that all of them rated (overall rating against the human mean).
-newest <- c("GPT-6.3 Astra", "Claude Opus 5.6", "Claude Fable 5.2")
+newest <- c("GPT-6.3 Astra", "GPT-6.2 Sol Pro", "Claude Opus 5.6", "Claude Fable 5.2")
 newest_all <- llm_metrics |>
   filter(criteria == "overall", model %in% c("GPT-5 Pro", newest)) |>
   select(paper, model, midpoint) |>
@@ -624,8 +628,10 @@ diff_r     <- diff_gpt5("pearson")
 two_raters <- newest_human |> filter(paper %in% hh_pairs$paper)
 diff_two   <- bind_rows(diff_gpt5("spearman", two_raters), diff_gpt5("pearson", two_raters))
 fmt_diff   <- function(x) c("\u2014", sprintf("%+.2f [%.2f, %.2f]", round(x$diff, 2) + 0, round(x$low, 2) + 0, round(x$high, 2) + 0))
+# Once GPT-6.2 Sol Pro has rated all 60 papers: rewrite the sentence on its missing papers below and in methods.qmd.
+# With Kudymowa et al. 2023, two evaluation packages instead of one were not public by October 2025.
 stopifnot("The data no longer fit the paragraph on the newest models: rewrite it" =
-            all(diff_rho$low < 0, diff_rho$high > 0, diff_two$low < 0, diff_two$high > 0, diff_r$low > -0.05))
+            all(n_rated("GPT-6.2 Sol Pro") == 56, diff_rho$low < 0, diff_rho$high > 0, diff_two$low < 0, diff_two$high > 0, diff_r$low > -0.05))
 
 cap_tbl_newest <- sprintf(
   "GPT-5 Pro and the models added in December 2026: overall ratings against the human mean, on the %d human-rated papers that all of them rated. 'vs GPT-5 Pro' is the difference in the correlation, with a paired-bootstrap 95%% interval. Bias = LLM minus human mean. SD = standard deviation of the ratings (human mean: %s). Rated lower = papers rated lower than by GPT-5 Pro, of all papers that the model rated.",
@@ -634,7 +640,7 @@ cap_tbl_newest <- sprintf(
 
 *The next five paragraphs, @tbl-newest, @fig-scatter-newest and @tbl-memory were added by an AI agent (Claude Code) in December 2026, at Valentin Klotzbücher's request.*
 
-**The newest models.** GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra and Claude Fable 5.2 rated all `r n_rated("Claude Fable 5.2")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the three with GPT-5 Pro. Claude Fable 5.2 has the highest rank correlation with the human mean, but all three intervals for the difference from GPT-5 Pro include zero. Pearson's *r* is higher for all three than for GPT-5 Pro, by `r sprintf("%.2f", min(diff_r$diff))` to `r sprintf("%.2f", max(diff_r$diff))`, with intervals that lie almost entirely above zero. On the `r nrow(two_raters)` papers with at least two human raters, however, all intervals include zero for both measures. GPT-5 Pro also has the lowest mean absolute error (@tbl-agreement). Whether a newer model agrees better with the human evaluators therefore depends on the measure and on the papers. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`. The highest is between Claude Opus 5.6 and Claude Fable 5.2, which put the papers in almost the same order.
+**The newest models.** GPT-6.3 Astra, GPT-6.2 Sol Pro, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.2 Sol Pro is GPT-6.2 Sol in Pro mode, which OpenAI names as the replacement for GPT-5 Pro ([Methods](methods.qmd)). GPT-6.3 Astra and Claude Fable 5.2 rated all `r n_rated("Claude Fable 5.2")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). GPT-6.2 Sol Pro has rated `r n_rated("GPT-6.2 Sol Pro")` so far: the four papers with the most input tokens are still missing (Bilal and Känzig 2024, Clancy 2024, Hahn et al. 2025, Kudymowa et al. 2023). @tbl-newest compares the four models with GPT-5 Pro. Claude Fable 5.2 has the highest rank correlation with the human mean, but all four intervals for the difference from GPT-5 Pro include zero. Pearson's *r* is higher for all four than for GPT-5 Pro, by `r sprintf("%.2f", min(diff_r$diff))` to `r sprintf("%.2f", max(diff_r$diff))`, with intervals that lie almost entirely above zero. On the `r nrow(two_raters)` papers with at least two human raters, however, all intervals include zero for both measures. GPT-5 Pro also has the lowest mean absolute error (@tbl-agreement). Whether a newer model agrees better with the human evaluators therefore depends on the measure and on the papers. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`. The highest is between Claude Opus 5.6 and Claude Fable 5.2, which put the papers in almost the same order.
 
 ```{r}
 #| label: tbl-newest
@@ -654,13 +660,13 @@ tibble(
                col.names = c("Model", "Spearman ρ", "vs GPT-5 Pro", "Pearson r", "vs GPT-5 Pro", "Bias", "SD", "Rated lower"))
 ```
 
-The level of the ratings differs more clearly (@fig-scatter-newest). All three rate nearly every paper below GPT-5 Pro, and on average below the human mean. On claims, methods, communication, and open science, their mean ratings are `r round(min(-gap_strict))` to `r round(max(-gap_strict))` points lower than those of the human evaluators. On advancing knowledge and global relevance, they are within about `r round(max(abs(gap_close)))` points of them (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
+The level of the ratings differs more clearly (@fig-scatter-newest). All four rate nearly every paper below GPT-5 Pro, and on average below the human mean. GPT-6.2 Sol Pro puts the papers in an order similar to that of GPT-5 Pro (rank correlation `r sprintf("%.2f", rho_between("GPT-5 Pro", "GPT-6.2 Sol Pro"))`), but its ratings are `r round(bias_human("GPT-5 Pro") - bias_human("GPT-6.2 Sol Pro"))` points lower on average. On claims, methods, communication, and open science, their mean ratings are `r round(min(-gap_strict))` to `r round(max(-gap_strict))` points lower than those of the human evaluators. On advancing knowledge and global relevance, they are within about `r round(max(abs(gap_close)))` points of them (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
 
 ```{r}
 #| label: fig-scatter-newest
-#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the three models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
-#| fig-width: 9
-#| fig-height: 9
+#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the four models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
+#| fig-width: 11
+#| fig-height: 7.8
 
 newest_long <- newest_human |>
   pivot_longer(all_of(c("GPT-5 Pro", newest)), names_to = "model", values_to = "midpoint") |>
@@ -676,13 +682,13 @@ ggplot(newest_long, aes(x = human_mid, y = midpoint, fill = model)) +
             hjust = 1, vjust = 0, size = 3.6, lineheight = 1.05, color = "grey30") +
   scale_fill_manual(values = MODEL_COLORS, guide = "none") +
   coord_fixed(xlim = c(0, 100), ylim = c(0, 100)) +
-  facet_wrap(~model, ncol = 2) +
+  facet_wrap(~model, ncol = 3) +
   labs(x = "Human mean rating (0\u2013100)", y = "LLM rating (0\u2013100)") +
   theme_uj() +
   theme(strip.text = element_text(size = 13, face = "bold"))
 ```
 
-**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the three newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoffs of Claude Fable 5.2 (June 2026) and Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
+**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the four newest models this is possible for nearly every paper: all but one of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoffs of GPT-6.3 Astra (18 May 2026) and GPT-6.2 Sol (1 June 2026) and the training-data cutoffs of Claude Fable 5.2 (June 2026) and Claude Opus 5.6 (October 2026).^[As stated by OpenAI ([GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
 
 ```{r}
 #| label: memory-test
@@ -734,15 +740,17 @@ memory_result <- map_dfr(memory_models, function(m) {
          hits = hits(0), luck = mean(sapply(c(-6:-3, 3:6), hits)))
 })
 mem <- function(m, column) memory_result[[column]][memory_result$model == m]
+# GPT-6.2 Sol answered these questions without Pro mode; its ratings of the PDFs are from Pro mode
+title_only <- function(m) if (m == "GPT-6.2 Sol Pro") "GPT-6.2 Sol" else m
 # The same correlations on the papers of tbl-newest
 memory_newest <- function(m, column) {
-  d <- memory |> filter(model == m, evaluated) |> inner_join(newest_human, by = "paper")
+  d <- memory |> filter(model == title_only(m), evaluated) |> inner_join(newest_human, by = "paper")
   stopifnot(nrow(d) == nrow(newest_human))
   rho(d[[column]], d$human_mid)
 }
 # Difference between two correlations with the human mean, with a paired-bootstrap 95% interval
 pdf_minus_title <- map_dfr(newest, function(m) {
-  d <- memory |> filter(model == m, evaluated) |> inner_join(newest_human, by = "paper")
+  d <- memory |> filter(model == title_only(m), evaluated) |> inner_join(newest_human, by = "paper")
   gain <- function(i) rho(d[[m]][i], d$human_mid[i]) - rho(d$own[i], d$human_mid[i])
   set.seed(42)
   draws <- replicate(10000, gain(sample(nrow(d), replace = TRUE)))
@@ -764,7 +772,7 @@ cap_tbl_memory <- sprintf(
   memory_result$n[1], memory_result$n_others[1])
 ```
 
-**What the newest models remember.** We asked the models about the papers with only the title, without the PDF or internet access.^[The exact questions and all answers are in the repository: [script](https://github.com/valentinklotzbuecher/llm-uj-research-eval/blob/working-paper/scripts/memory_test.py), [answers](https://github.com/valentinklotzbuecher/llm-uj-research-eval/tree/working-paper/results/20261227_memory_test).] The questions covered the `r memory_result$n[1]` papers with a human overall rating (`r sum(unique(filter(memory, evaluated)$paper) %in% matched_papers)` of them in our sample) and `r memory_result$n_others[1]` that The Unjournal had considered but not evaluated. Each model estimated how likely it is that The Unjournal has evaluated the paper, and which average overall rating the evaluators gave. Separately, and without mention of The Unjournal, it gave its own rating of the evaluated papers. A model that remembers the evaluations should come closer to the human mean when it names the evaluators' rating than with its own. GPT-6.3 Astra shows no sign of this (@tbl-memory), and neither does GPT-6.2 Sol, whose separate PDF run is excluded here because its requested Pro mode could not be confirmed consistently. The two Claude models do show signs. Claude Opus 5.6 comes closer with the evaluators' rating than with its own, although the interval only just excludes zero. Claude Fable 5.2 is within one point of the human mean for `r mem("Claude Fable 5.2", "hits")` papers, where about `r round(mem("Claude Fable 5.2", "luck"))` would be expected by chance. The clearest evidence is what they say. Claude Opus 5.6 said that it remembered three of the evaluations and Claude Fable 5.2 two, and the ratings they named for these papers are within 5 points of the human mean. For one of them, Claude Fable 5.2 recalled ratings "from about 40 to 80"; the evaluators had given 40, 65, and 80. Such statements can also be wrong: Claude Fable 5.2 remembered an evaluation of one paper that has none.
+**What the newest models remember.** We asked the models about the papers with only the title, without the PDF or internet access.^[The exact questions and all answers are in the repository: [script](https://github.com/valentinklotzbuecher/llm-uj-research-eval/blob/working-paper/scripts/memory_test.py), [answers](https://github.com/valentinklotzbuecher/llm-uj-research-eval/tree/working-paper/results/20261227_memory_test).] The questions covered the `r memory_result$n[1]` papers with a human overall rating (`r sum(unique(filter(memory, evaluated)$paper) %in% matched_papers)` of them in our sample) and `r memory_result$n_others[1]` that The Unjournal had considered but not evaluated. Each model estimated how likely it is that The Unjournal has evaluated the paper, and which average overall rating the evaluators gave. Separately, and without mention of The Unjournal, it gave its own rating of the evaluated papers. A model that remembers the evaluations should come closer to the human mean when it names the evaluators' rating than with its own. GPT-6.3 Astra shows no sign of this (@tbl-memory), and neither does GPT-6.2 Sol, which answered these questions without Pro mode. The two Claude models do show signs. Claude Opus 5.6 comes closer with the evaluators' rating than with its own, although the interval only just excludes zero. Claude Fable 5.2 is within one point of the human mean for `r mem("Claude Fable 5.2", "hits")` papers, where about `r round(mem("Claude Fable 5.2", "luck"))` would be expected by chance. The clearest evidence is what they say. Claude Opus 5.6 said that it remembered three of the evaluations and Claude Fable 5.2 two, and the ratings they named for these papers are within 5 points of the human mean. For one of them, Claude Fable 5.2 recalled ratings "from about 40 to 80"; the evaluators had given 40, 65, and 80. Such statements can also be wrong: Claude Fable 5.2 remembered an evaluation of one paper that has none.
 
 ```{r}
 #| label: tbl-memory
@@ -785,7 +793,7 @@ memory_result |>
                col.names = c("Model", "Says it remembers", "Tells apart", "Evaluators' rating", "Own rating", "Difference", "Within 1 point"))
 ```
 
-Much of the agreement is there without the PDF. On the papers of @tbl-newest, the three models' own ratings from the title, given in answer to a much shorter question, have rank correlations of `r fmt_range(sapply(newest, memory_newest, "own"))` with the human mean, against `r fmt_range(sapply(newest, rho_human))` for their ratings of the PDFs. All three intervals for the difference include zero, so this sample does not show how much reading the PDF adds. Asked for the evaluators' rating, the two Claude models do as well with the title alone (`r sprintf("%.2f", memory_newest("Claude Opus 5.6", "recalled"))` and `r sprintf("%.2f", memory_newest("Claude Fable 5.2", "recalled"))`) as with the PDF (`r sprintf("%.2f", rho_human("Claude Opus 5.6"))` and `r sprintf("%.2f", rho_human("Claude Fable 5.2"))`). Agreement with the human panel therefore says little by itself about how well these models judge a paper by reading it. The test has limits. It can miss a vague memory, or one of only a few papers. GPT-5 Pro could not be tested, because OpenAI shut it down on 11 December 2026.
+Much of the agreement is there without the PDF. On the papers of @tbl-newest, the four models' own ratings from the title, given in answer to a much shorter question, have rank correlations of `r fmt_range(sapply(newest, memory_newest, "own"))` with the human mean, against `r fmt_range(sapply(newest, rho_human))` for their ratings of the PDFs. All four intervals for the difference include zero, so this sample does not show how much reading the PDF adds. Asked for the evaluators' rating, the two Claude models do as well with the title alone (`r sprintf("%.2f", memory_newest("Claude Opus 5.6", "recalled"))` and `r sprintf("%.2f", memory_newest("Claude Fable 5.2", "recalled"))`) as with the PDF (`r sprintf("%.2f", rho_human("Claude Opus 5.6"))` and `r sprintf("%.2f", rho_human("Claude Fable 5.2"))`). Agreement with the human panel therefore says little by itself about how well these models judge a paper by reading it. The test has limits. It can miss a vague memory, or one of only a few papers. GPT-5 Pro could not be tested, because OpenAI shut it down on 11 December 2026.
 
 **Human baseline context.** Human percentile ratings are a noisy reference signal, not ground truth: even expert evaluators given the same paper differ systematically, reflecting genuine uncertainty in what a "correct" score would be. @tbl-human-baseline quantifies this noise as Krippendorff's α~HH~. The α~HL~ columns show how close each LLM comes to that level. Here α~HL~ is the reliability of the augmented panel, so its similarity to α~HH~ is a descriptive stability check rather than evidence of evaluator equivalence. Models with sparse coverage change only part of that panel. Low values alone cannot distinguish reference disagreement from model failure.
 
