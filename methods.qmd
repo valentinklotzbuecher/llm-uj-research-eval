@@ -24,7 +24,7 @@ The sample comprises working papers spanning 2017--2025 in development economics
 
 **Comparison with an individual evaluator.** The main overall-rating table compares the model with the human mean and reports human-human correlation using the first two available evaluator rows on the matched papers. Its Spearman-Brown adjustment is a sensitivity analysis based on classical reliability assumptions, extended approximately to rank correlations and unequal panel sizes. The mean panel size is calculated for the relevant model row and recomputed within each paired bootstrap draw. Draws with non-positive human reliability or undefined correlations are reported as invalid. An interval including zero for the adjusted difference is not an equivalence test. A stronger design would compare the model and a held-out human against the same remaining panel, with a prespecified non-inferiority margin and uncertainty clustered by paper.
 
-**LLM evaluation pipeline.** We evaluate six frontier models spanning three providers: GPT-5 Pro and GPT-5.2 Pro (OpenAI, reasoning-capable), GPT-4o-mini (OpenAI, lightweight), Claude Sonnet 4 and Claude Opus 4.6 (Anthropic), and Gemini 2.0 Flash (Google). Each model receives the identical PDF file, system prompt, and output schema. We pass the PDF directly to the model's native multimodal input rather than extracting text, preserving tables, figures, equations, and layout cues that ad-hoc scraping could mangle. A single API call per paper avoids hand-offs and summary loss from multi-stage pipelines.
+**LLM evaluation pipeline.** We evaluate nine frontier models spanning three providers: GPT-5 Pro, GPT-5.2 Pro, and GPT-6.3 Astra (OpenAI, reasoning-capable), GPT-4o-mini (OpenAI, lightweight), Claude Sonnet 4, Claude Opus 4.6, Claude Opus 5.6, and Claude Fable 5.2 (Anthropic), and Gemini 2.0 Flash (Google). GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, all at high reasoning effort. GPT-6.3 Astra and Claude Fable 5.2 rated all 60 papers. Claude Opus 5.6 rated 59, because its safety filter declined one. Each model receives the identical PDF file, system prompt, and output schema. We pass the PDF directly to the model's native multimodal input rather than extracting text, preserving tables, figures, equations, and layout cues that ad-hoc scraping could mangle. A single API call per paper avoids hand-offs and summary loss from multi-stage pipelines.
 
 The output is constrained by a strict JSON Schema enforcing the same nine fields that human evaluators complete: seven percentile metrics (each with `midpoint`, `lower_bound`, `upper_bound`) and two journal-tier predictions (each with `score`, `ci_lower`, `ci_upper`). Additionally, the model produces an `assessment_summary` of approximately 1,000 words that must precede scoring---a "think first, score second" protocol designed to ground numeric ratings in specific textual evidence. The extended schema used for our GPT-5.2 Pro focal run adds a `key_issues` array of concise, ranked issue statements for downstream critique comparison.
 
@@ -678,7 +678,7 @@ else:
 
 ```
 
-**Multi-model evaluation.** To assess whether systematic biases or calibration differences emerge across architectures, we collect evaluations from six models spanning three providers. For OpenAI models that lack background-job or extended-reasoning support (e.g., GPT-4o-mini), we use a synchronous call variant:
+**Multi-model evaluation.** To assess whether systematic biases or calibration differences emerge across architectures, we collect evaluations from nine models spanning three providers. For OpenAI models that lack background-job or extended-reasoning support (e.g., GPT-4o-mini), we use a synchronous call variant:
 
 ```{python}
 #| label: openai-multimodel
@@ -748,7 +748,7 @@ def run_openai_models(pdfs: list, models: list = OPENAI_MODELS, out_dir: pathlib
     return pd.DataFrame(results)
 ```
 
-**Anthropic.** Anthropic's API accepts PDFs as base64-encoded document content rather than uploaded file IDs, and all calls are synchronous. We use Claude's native PDF support to preserve the same multimodal evaluation approach:
+**Anthropic.** Anthropic's API accepts PDFs as base64-encoded document content rather than uploaded file IDs. We use Claude's native PDF support to preserve the same multimodal evaluation approach. Claude Sonnet 4 and Claude Opus 4.6 were called synchronously, without extended thinking. Claude Opus 5.6 and Claude Fable 5.2 were run at high effort with the JSON schema enforced by the API. Both decide for each paper whether to reason before they answer. Claude Fable 5.2 did so for 59 of its 60 papers and Claude Opus 5.6 for 28 of its 59. For each model, one paper was sent as a direct call and the others through the Message Batches API, with the same request settings (`scripts/run_claude_benchmark.py`):
 
 ```{python}
 #| label: anthropic-eval
@@ -771,11 +771,18 @@ ANTHROPIC_MODELS = [
     # "claude-3-5-haiku-20241022",  # faster, cheaper
 ]
 
-def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
-    """Evaluate using Anthropic's Claude API with native PDF support."""
-    pdf_base64 = base64.standard_b64encode(pdf_path.read_bytes()).decode("utf-8")
+def _without_ranges(schema: Any) -> Any:
+    """Claude's schema format has no number ranges; the prompt states them."""
+    if isinstance(schema, dict):
+        return {k: _without_ranges(v) for k, v in schema.items() if k not in ("minimum", "maximum")}
+    if isinstance(schema, list):
+        return [_without_ranges(v) for v in schema]
+    return schema
 
-    resp = call_with_retries(lambda: anthropic_client.messages.create(
+def anthropic_request(pdf_path: pathlib.Path, model: str, effort: str = "high") -> Dict[str, Any]:
+    """Settings for one evaluation, the same for a direct call and for a batch."""
+    pdf_base64 = base64.standard_b64encode(pathlib.Path(pdf_path).read_bytes()).decode("utf-8")
+    request = dict(
         model=model,
         max_tokens=12000,
         system=SYSTEM_PROMPT_COMBINED,
@@ -789,12 +796,32 @@ def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, An
                 {"type": "text", "text": "Return STRICT JSON per schema. No extra text."}
             ],
         }],
-    ))
+    )
+    if model not in ("claude-sonnet-4-20250514", "claude-opus-4-6"):
+        # Newer models decide themselves when to reason first. Like the OpenAI models, they
+        # get high reasoning effort and an enforced schema.
+        request.update(
+            max_tokens=128000 if effort == "max" else 64000,
+            thinking={"type": "adaptive", "display": "summarized"},
+            output_config={
+                "effort": effort,
+                "format": {"type": "json_schema", "schema": _without_ranges(COMBINED_SCHEMA)},
+            },
+        )
+    return request
 
-    output_text = resp.content[0].text if resp.content else ""
+def evaluate_paper_anthropic(pdf_path: pathlib.Path, model: str) -> Dict[str, Any]:
+    """Evaluate using Anthropic's Claude API with native PDF support."""
+    def _call():
+        with anthropic_client.messages.stream(**anthropic_request(pdf_path, model)) as stream:
+            return stream.get_final_message()
+
+    resp = call_with_retries(_call)
+    if resp.stop_reason != "end_turn":
+        raise RuntimeError(f"No complete answer: {resp.stop_reason}")
     return {
         "model": model,
-        "output_text": output_text,
+        "output_text": "".join(b.text for b in resp.content if b.type == "text"),
         "input_tokens": resp.usage.input_tokens,
         "output_tokens": resp.usage.output_tokens,
     }

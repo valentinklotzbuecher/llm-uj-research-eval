@@ -77,6 +77,7 @@ The R packages are managed in `renv.lock`. Key dependencies include ggplot2, dpl
 ### API Keys
 
 - OpenAI API key must be in `key/openai_key.txt` (git-ignored)
+- Claude runs read the Anthropic key from `key/anthropic_key.txt` (git-ignored)
 - The Python code reads this file automatically on startup
 
 ## Building and Rendering
@@ -449,6 +450,25 @@ The script produces detailed JSON with:
    ```
 7. Add/update the run directory in `results.qmd` model-loading code and re-render.
 
+**Current Claude models (all benchmark papers):** `python scripts/run_claude_benchmark.py --test`
+evaluates one paper as a direct call, then `--all` sends the rest as half-price batches. Without an
+option it only shows what is left. It creates and registers the run itself and never sends a paper
+twice. `--model claude-fable-5-2` and `--effort max` are runs of their own.
+`tests/test_model_run_scripts.py` runs it, the GPT-6.2 Sol script below and the resumable GPT-6.3 Astra
+runner from start to end against a local stand-in for the APIs, at no cost.
+
+**GPT-6.2 Sol in Pro mode:** `python scripts/run_sol_pro.py` shows what is left and its price and sends
+nothing; `--all --limit USD` sends the papers at normal speed. It stops by itself if papers are read only
+once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
+`results/20261227_gpt-6.2-sol-pro_modular_v2/` say "pro", but 59 of the 60 count as ordinary GPT-6.2 Sol (see
+the README there). So do not combine Pro mode with a completion window, and compare `usage.input_tokens` with
+the length of the paper before calling a run Pro mode.
+
+**What the models remember of the human ratings:** `python scripts/memory_test.py` prints the result from
+the stored answers in `results/20261227_memory_test/` and sends nothing; Appendix A computes its table from
+the same files. To test another model, add it to `MODELS` in the script and run `--test`, then `--all`.
+Check new answers for evaluators' names before committing them.
+
 ### To modify evaluation criteria
 
 1. Edit `SYSTEM_PROMPT_COMBINED` in `methods.qmd` to change instructions
@@ -601,7 +621,7 @@ All R figures use `theme_uj()` (defined in each results file) with:
 
 - **Two-language architecture**: Python handles API calls and structured extraction; R handles statistical analysis and visualization. The bridge is primarily raw JSON responses plus derived tabular summaries.
 - **Structured outputs**: The JSON Schema approach ensures every paper gets rated on identical metrics with enforced types and bounds, making comparisons clean.
-- **Multi-provider evaluation**: Six models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
+- **Multi-provider evaluation**: Nine models across three providers (OpenAI, Anthropic, Google) all receive identical prompts and schemas. Provider-specific API differences (file upload vs base64, sync vs background jobs) are abstracted in `methods.qmd`.
 - **Rate limiting design**: The `TokenPacer` class proactively sleeps before calls based on token history, avoiding 429 errors rather than just reacting to them.
 - **Credible intervals**: Both LLM and human evaluators provide 90% credible intervals (lower_bound, midpoint, upper_bound) to quantify uncertainty.
 - **Ground truth**: Journal tier predictions have verifiable outcomes (where the paper actually publishes), enabling model calibration analysis.

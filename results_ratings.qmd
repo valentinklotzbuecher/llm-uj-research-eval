@@ -42,9 +42,12 @@ UJ_BLUE   <- "#2B7CE9"   # clear azure blue
 MODEL_COLORS <- c(
   "GPT-5 Pro"        = "#E8722A",   # saffron orange (focal)
   "GPT-5.2 Pro"      = "#D62839",   # bright crimson
+  "GPT-6.3 Astra"    = "#334155",   # dark slate
   "GPT-4o-mini"      = "#17B890",   # vivid teal
   "Claude Sonnet 4"  = "#A855F7",   # vivid purple
   "Claude Opus 4.6"  = "#7C3AED",   # deep violet
+  "Claude Opus 5.6"  = "#92400E",   # brown
+  "Claude Fable 5.2" = "#0891B2",   # cyan
   "Gemini 2.0 Flash" = "#2B7CE9",   # clear azure
   "Human"            = "#2D9D5E"    # emerald green
 )
@@ -79,15 +82,19 @@ canon_metric <- function(x) dplyr::recode(
 
 `%||%` <- function(x, y) if (!is.null(x)) x else y
 
-# Pricing per 1M tokens (USD)
+# Pricing per 1M tokens (USD). Cache rates are set only where the API bills
+# prompt-cache tokens separately; NA costs them at the input rate.
 pricing <- tribble(
-  ~model,              ~input_per_m, ~output_per_m,
-  "GPT-5 Pro",         15.00,        60.00,
-  "GPT-5.2 Pro",       15.00,        60.00,
-  "GPT-4o-mini",       0.15,         0.60,
-  "Claude Sonnet 4",   3.00,         15.00,
-  "Claude Opus 4.6",   15.00,        75.00,
-  "Gemini 2.0 Flash",  0.075,        0.30
+  ~model,              ~input_per_m, ~output_per_m, ~cache_write_per_m, ~cache_read_per_m,
+  "GPT-5 Pro",         15.00,        120.00,        NA,                 NA,
+  "GPT-5.2 Pro",       21.00,        168.00,        NA,                 NA,
+  "GPT-6.3 Astra",     8.00,         40.00,         10.00,              0.40,
+  "GPT-4o-mini",       0.15,         0.60,          NA,                 NA,
+  "Claude Sonnet 4",   3.00,         15.00,         NA,                 NA,
+  "Claude Opus 4.6",   5.00,         25.00,         NA,                 NA,
+  "Claude Opus 5.6",   4.00,         20.00,         NA,                 NA,
+  "Claude Fable 5.2",  8.00,         40.00,         NA,                 NA,
+  "Gemini 2.0 Flash",  0.075,        0.30,          NA,                 NA
 )
 ```
 
@@ -175,9 +182,15 @@ n_human_evaluators <- n_distinct(metrics_human$evaluator)
 model_dirs <- list(
   "gpt5_pro_updated_jan2026" = "GPT-5 Pro",
   "gpt52_pro_focal_jan2026" = "GPT-5.2 Pro",
+  # GPT-6.3 Astra: one model, three run directories
+  "20261224_gpt-6.3-astra_modular_v2_1paper_test" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_10paper" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_remaining49" = "GPT-6.3 Astra",
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
+  "20261227_claude-opus-5-6_modular_v2" = "Claude Opus 5.6",
+  "20261227_claude-fable-5-2_modular_v2" = "Claude Fable 5.2",
   "gemini_2.0_flash" = "Gemini 2.0 Flash"
 )
 
@@ -234,7 +247,10 @@ parse_response <- function(path, model_name) {
 
     input_tok <- r$usage$input_tokens %||% r$input_tokens
     output_tok <- r$usage$output_tokens %||% r$output_tokens
-    reasoning_tok <- r$usage$output_tokens_details$reasoning_tokens
+    reasoning_tok <- r$usage$output_tokens_details$reasoning_tokens %||%
+      r$usage$output_tokens_details$thinking_tokens
+    cache_write_tok <- r$usage$input_tokens_details$cache_write_tokens
+    cache_read_tok <- r$usage$input_tokens_details$cached_tokens
 
     list(
       metrics = bind_rows(metric_rows),
@@ -243,7 +259,11 @@ parse_response <- function(path, model_name) {
         paper = paper, model = model_name,
         input_tokens = input_tok %||% NA_integer_,
         output_tokens = output_tok %||% NA_integer_,
-        reasoning_tokens = reasoning_tok %||% NA_integer_
+        reasoning_tokens = reasoning_tok %||% NA_integer_,
+        cache_write_tokens = cache_write_tok %||% 0L,
+        cache_read_tokens = cache_read_tok %||% 0L,
+        # Anthropic charges half the listed price for answers from a batch
+        price_share = if (grepl("batch", r$sent_as %||% "")) 0.5 else 1
       ),
       summary = tibble(
         paper = paper, model = model_name,
@@ -268,12 +288,11 @@ load_all_llm <- function() {
 
       for (f in files) {
         result <- parse_response(f, model_name)
-        if (!is.null(result)) {
-          all_metrics[[length(all_metrics) + 1]] <- result$metrics
-          all_tiers[[length(all_tiers) + 1]] <- result$tiers
-          all_tokens[[length(all_tokens) + 1]] <- result$tokens
-          all_summaries[[length(all_summaries) + 1]] <- result$summary
-        }
+        if (is.null(result)) stop("Could not read ", f)  # do not drop an answer silently
+        all_metrics[[length(all_metrics) + 1]] <- result$metrics
+        all_tiers[[length(all_tiers) + 1]] <- result$tiers
+        all_tokens[[length(all_tokens) + 1]] <- result$tokens
+        all_summaries[[length(all_summaries) + 1]] <- result$summary
       }
     }
   }
@@ -313,28 +332,30 @@ n_llm_papers <- n_distinct(llm_metrics$paper)
 llm_model_names <- unique(llm_metrics$model)
 llm_model_list <- paste(llm_model_names, collapse = ", ")
 
-# Papers with both human and LLM data
+# Papers with both human and LLM data. The agreement tables and Krippendorff's alpha
+# use all of them; a model with fewer responses contributes a smaller subset.
 matched_papers <- intersect(
  unique(metrics_human$paper),
  unique(llm_metrics$paper)
 )
 n_matched <- length(matched_papers)
 
-# Opus sample: papers evaluated by Claude Opus 4.6 AND humans
-# Agreement tables and Krippendorff alpha use this eligibility set;
-# models with missing responses contribute smaller subsets.
-opus_papers <- intersect(
-  llm_metrics |> filter(model == "Claude Opus 4.6") |> pull(paper) |> unique(),
-  unique(metrics_human$paper)
-)
-n_opus <- length(opus_papers)
+# Models that rated fewer of these papers, for the text
+n_overall <- llm_metrics |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
+  count(model)
+partial_models <- n_overall |> filter(n < n_matched - 1) |> arrange(desc(n))
+partial_list <- knitr::combine_words(sprintf("%s (%d)", partial_models$model, partial_models$n))
 
 # Cost summary
 cost_data <- llm_tokens |>
   left_join(pricing, by = "model") |>
   mutate(
     reasoning_tokens = coalesce(reasoning_tokens, 0L),
-    cost_usd = (input_tokens * input_per_m + output_tokens * output_per_m) / 1e6
+    # Cache tokens are part of input_tokens, so add only the rate difference
+    cache_extra = cache_write_tokens * coalesce(cache_write_per_m - input_per_m, 0) +
+      cache_read_tokens * coalesce(cache_read_per_m - input_per_m, 0),
+    cost_usd = price_share * (input_tokens * input_per_m + cache_extra + output_tokens * output_per_m) / 1e6
   )
 
 total_cost <- sum(cost_data$cost_usd, na.rm = TRUE)
@@ -347,18 +368,18 @@ model_summary <- cost_data |>
     n_papers = n(),
     avg_input = round(mean(input_tokens, na.rm = TRUE)),
     avg_output = round(mean(output_tokens, na.rm = TRUE)),
-    avg_reasoning = round(mean(reasoning_tokens[reasoning_tokens > 0], na.rm = TRUE)),
+    avg_reasoning = round(mean(reasoning_tokens)),
     total_cost = sum(cost_usd, na.rm = TRUE),
     cost_per_paper = mean(cost_usd, na.rm = TRUE),
     .groups = "drop"
   )
 ```
 
-We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_model_list`) against human expert reviews from [The Unjournal](https://unjournal.pubpub.org). Across all models, `r n_matched` papers have both human and LLM evaluations. Agreement metrics and Krippendorff's alpha below are computed on the `r n_opus`-paper matched sample with Claude Opus 4.6 evaluations, with each model contributing its available observations within that set. This is not necessarily a common intersection across all models; the N column reports actual row-specific availability.
+We compare quantitative ratings from `r n_llm_models` frontier LLMs (`r llm_model_list`) against human expert reviews from [The Unjournal](https://unjournal.pubpub.org). Across all models, `r n_matched` papers have both human and LLM evaluations. Agreement metrics and Krippendorff's alpha below use all of these papers, and each model contributes those it rated. Most models rated all of them or all but one. `r partial_list` rated fewer, so their rows rest on a selection of the papers and are not directly comparable with the rest. The N column reports the number for each row.
 
 We submit each PDF through a single, schema-enforced API call. The system prompt mirrors The Unjournal rubric, instructs models to disregard extrinsic priors (authors, venue, web context), without ensuring that prior knowledge is removed, and requires strict JSON: a ~1k-word diagnostic summary plus numeric midpoints and 90% credible intervals for every metric.^[0–100 percentiles relative to a reference group of ~'all serious work you have read in this area in the last three years', overall (global quality/impact), claims_evidence (claim clarity/support), methods (design/identification/robustness), advancing_knowledge (contribution to field/practice), logic_communication (internal consistency and exposition), open_science (reproducibility, data/code availability), and global_relevance (decision and priority usefulness). Journal tiers: (0–5, continuous) capture where the work should publish vs. will publish.] Each numeric field carries a midpoint (model's 50% belief) and a 90% credible interval; wide intervals indicate acknowledged uncertainty.
 
-**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro runs with `reasoning` = high).
+**Cost and token usage.** Token costs are computed from API-reported input/output tokens (GPT-5 Pro, GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 run with `reasoning` = high). GPT-6.3 Astra's input is costed at OpenAI's prompt-cache rates, because the API wrote almost all of it to the cache. Claude Opus 5.6 and Claude Fable 5.2 are costed at half the listed price, which Anthropic charges for batches, except for one paper each that was sent as a direct call.
 
 ```{r}
 #| label: tbl-cost-overview
@@ -383,15 +404,15 @@ if (nrow(llm_tokens) > 0) {
 }
 ```
 
-Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, Claude Opus 4.6) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
+Total cost across all `r total_evaluations` LLM evaluations: **`r scales::dollar(total_cost, accuracy = 0.01)`**. Reasoning-capable models (GPT-5 Pro, GPT-5.2 Pro, GPT-6.3 Astra, Claude Opus 4.6, Claude Opus 5.6, Claude Fable 5.2) cost substantially more per paper than their lighter counterparts (GPT-4o-mini, Gemini 2.0 Flash), raising practical questions about cost-quality trade-offs for deployment at scale.
 
 ```{r}
 #| label: scatter-data-prep
 #| include: false
 
-# Prepare scatter_data for tbl-agreement — restricted to common sample
+# Prepare scatter_data for tbl-agreement
 scatter_data <- llm_metrics |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
   inner_join(human_avg, by = "paper") |>
   mutate(
     diff = midpoint - human_mid,
@@ -412,7 +433,7 @@ scatter_data <- llm_metrics |>
 # For papers with ≥2 evaluators, assign E1/E2 by row order within paper,
 # then compute pairwise correlation and error metrics across all such papers.
 hh_pairs <- metrics_human |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% matched_papers) |>
   select(paper, evaluator, mid) |>
   distinct() |>
   group_by(paper) |>
@@ -441,15 +462,32 @@ hh_baseline_row <- tibble(
 
 # Spearman-Brown correction factor.
 # LLM rho is computed against the k-rater human mean (smoother signal) while
-# rho_HH compares individual raters. Multiply raw rho_HL by sb_factor to
-# provide an assumption-dependent sensitivity adjustment.
+# rho_HH compares individual raters. The factor is an assumption-dependent
+# sensitivity adjustment. As in the main Results chapter, each table row uses the
+# mean panel size of its own papers; sb_factor is the one of the matched sample.
 k_raters <- metrics_human |>
-  filter(criteria == "overall", paper %in% opus_papers) |>
+  filter(criteria == "overall", paper %in% hh_pairs$paper) |>
   group_by(paper) |>
   summarise(k = n_distinct(evaluator), .groups = "drop") |>
   summarise(k = mean(k)) |>
   pull(k)
 sb_factor <- sb_sensitivity_factor(hh_spearman, k_raters)
+
+# Table captions built as strings, in ASCII, so that the numbers resolve in every
+# output format (see results.qmd).
+cap_tbl_agreement <- paste0(
+  "Agreement between each LLM and human mean overall rating, on the human-rated papers that the model ",
+  "rated. **Matched sample (primary)**: the ", hh_n, " papers with at least 2 human raters, as in the H-H ",
+  "row. **Full sample (secondary)**: all ", n_matched, " human-rated papers. ",
+  "**Spearman rho column**: for the H-H row this is individual-vs-individual rho (the reference, ",
+  "already on the natural scale); for LLM rows it is rho vs. the human *mean* (upward-biased because ",
+  "the mean is smoother than any individual rater). **rho adj.**: Spearman-Brown corrected to ",
+  "individual-rater-equivalent scale, an assumption-dependent sensitivity adjustment using each row's ",
+  "mean panel size (matched-sample factor ", sprintf("%.2f", sb_factor), " for k = ", round(k_raters, 1),
+  " raters/paper). ",
+  "The H-H row has no rho adj. because no correction is needed. **95% CI**: Fisher-z. ",
+  "Bias = LLM minus Human. A dagger marks N < 15: unreliable."
+)
 
 # Fisher-z 95% CI for Spearman rho
 spearman_ci95 <- function(rho, n) {
@@ -460,11 +498,11 @@ spearman_ci95 <- function(rho, n) {
 }
 ```
 
-**Agreement metrics.** We report Spearman *ρ*, MAE, mean bias, and Pearson *r*. The **H–H row** shows individual-vs-individual *ρ* — it is already on the natural scale and serves as the reference. **LLM rows** show *ρ* against the human *mean* rating (of `r round(k_raters, 1)` raters/paper), which is upward-biased relative to H–H because averaging suppresses noise. The **ρ adj.** column applies the Spearman-Brown correction to LLM rows only (×`r sprintf("%.2f", sb_factor)`), as an approximate sensitivity analysis. Classical reliability assumptions, rank transformation, unequal panel sizes, and differing paper subsets limit its interpretation as an individual-rater comparison.
+**Agreement metrics.** We report Spearman *ρ*, MAE, mean bias, and Pearson *r*. The **H–H row** shows individual-vs-individual *ρ* — it is already on the natural scale and serves as the reference. **LLM rows** show *ρ* against the human *mean* rating (of `r round(k_raters, 1)` raters/paper), which is upward-biased relative to H–H because averaging suppresses noise. The **ρ adj.** column applies the Spearman-Brown correction to LLM rows only (×`r sprintf("%.2f", sb_factor)` in the matched sample), as an approximate sensitivity analysis. Classical reliability assumptions, rank transformation, unequal panel sizes, and differing paper subsets limit its interpretation as an individual-rater comparison.
 
 ```{r}
 #| label: tbl-agreement
-#| tbl-cap: "Agreement between each LLM and human mean overall rating, matched sample (N = `r n_opus`). **Spearman ρ column**: for the H–H row this is individual-vs-individual ρ (the reference, already on the natural scale); for LLM rows it is ρ vs. the human *mean* (upward-biased because the mean is smoother than any individual rater). **ρ adj.**: Spearman-Brown corrected to individual-rater-equivalent scale (×`r sprintf('%.2f', sb_factor)` for k≈`r round(k_raters, 1)` raters/paper) — an assumption-dependent sensitivity adjustment using a shared reference factor. H–H shows — in the ρ adj. column because no correction is needed. **95% CI**: Fisher-z. Bias = LLM − Human. †N < 15: unreliable."
+#| tbl-cap: !expr cap_tbl_agreement
 
 MIN_N <- 15
 
@@ -477,6 +515,7 @@ if (nrow(scatter_data) > 0) {
       summarise(
         N           = n(),
         raw_rho     = cor(human_mid, midpoint, method = "spearman", use = "complete.obs"),
+        adj_rho     = raw_rho * sb_sensitivity_factor(hh_spearman, mean(n_human)),
         `Pearson r` = round(cor(human_mid, midpoint, use = "complete.obs"), 3),
         `Mean bias` = sprintf("%+.1f", mean(midpoint - human_mid, na.rm = TRUE)),
         MAE         = sprintf("%.1f", mean(abs(midpoint - human_mid), na.rm = TRUE)),
@@ -486,7 +525,7 @@ if (nrow(scatter_data) > 0) {
       mutate(
         flag           = ifelse(N < MIN_N, "†", ""),
         `Spearman ρ` = sprintf("%.3f%s", raw_rho, flag),
-        `ρ adj.`  = sprintf("%.3f%s", raw_rho * sb_factor, flag),
+        `ρ adj.`  = sprintf("%.3f%s", adj_rho, flag),
         `95% CI`       = mapply(spearman_ci95, raw_rho, N)
       ) |>
       select(Model, N, `Spearman ρ`, `ρ adj.`, `95% CI`,
@@ -509,124 +548,250 @@ if (nrow(scatter_data) > 0) {
     MAE            = sprintf("%.1f", hh_mae)
   )
 
-  n_matched <- nrow(llm_matched)
-  n_full    <- nrow(llm_full)
+  rows_matched <- nrow(llm_matched)
+  rows_full    <- nrow(llm_full)
 
   agreement_tbl <- bind_rows(hh_row, llm_matched, llm_full)
 
   knitr::kable(agreement_tbl, align = c("l", rep("r", ncol(agreement_tbl) - 1))) |>
     kableExtra::row_spec(1, bold = TRUE, background = "#f0f8f0") |>
     kableExtra::pack_rows(
-      sprintf("Restricted sample — available subset of %d H–H papers", hh_n),
-      1, 1 + n_matched, bold = TRUE, italic = FALSE, color = "black"
+      sprintf("Matched sample: same %d papers as H-H baseline (primary)", hh_n),
+      1, 1 + rows_matched, bold = TRUE, italic = FALSE, color = "black"
     ) |>
     kableExtra::pack_rows(
-      sprintf("Full opus sample — each model's own N (up to %d; secondary)", n_opus),
-      2 + n_matched, 1 + n_matched + n_full, bold = FALSE, italic = TRUE
+      sprintf("Full sample: all %d human-rated papers (secondary)", n_matched),
+      2 + rows_matched, 1 + rows_matched + rows_full, bold = FALSE, italic = TRUE
     )
 }
 ```
 
-@tbl-agreement is organised in two groups. The **primary matched-sample group** restricts LLM rows to the `r hh_n`-paper H–H eligibility set that have ≥2 human raters — each model contributes only the available papers in this set, so actual denominators and paper identities can differ across rows. The **secondary full-sample group** uses each model's own maximum N (up to `r n_opus`), which increases power at the cost of cross-row comparability. **Spearman ρ** is upward-biased relative to ρ_HH because LLMs are evaluated against the mean of `r round(k_raters, 1)` human raters; **ρ adj.** applies the Spearman-Brown correction (×`r sprintf("%.2f", sb_factor)`) as a sensitivity analysis relative to H–H *ρ* = `r sprintf("%.3f", hh_spearman)`. The appendix uses a shared reference factor; it is not a model-specific matched-panel adjustment. 95% CIs (Fisher-z) are wide at these sample sizes. Models with N < 15 (†) are unreliable.
-
-@tbl-agreement-full repeats the same structure using each model's own maximum matched sample.
+@tbl-agreement is organised in two groups, as in the main Results chapter. The **primary matched sample** uses the `r hh_n` papers with at least two human raters, so the models that rated all of them are compared on the same papers as the H–H row. The **secondary full sample** adds the papers with a single human rater. **Spearman ρ** is upward-biased relative to ρ_HH because LLMs are evaluated against the mean of `r round(k_raters, 1)` human raters; **ρ adj.** applies the Spearman-Brown correction (×`r sprintf("%.2f", sb_factor)` in the matched sample) as a sensitivity analysis relative to H–H *ρ* = `r sprintf("%.3f", hh_spearman)`. 95% CIs (Fisher-z) are wide at these sample sizes. Models with N < 15 (†) are unreliable.
 
 ```{r}
-#| label: tbl-agreement-full
-#| tbl-cap: "Agreement between each LLM and human mean overall rating, using each model's own maximum matched sample (not restricted to the common `r n_opus`-paper set). Larger N per model but cross-model comparison is confounded by paper-set differences. Same column structure as @tbl-agreement: H–H Spearman *ρ* is individual-vs-individual; LLM Spearman *ρ* is vs. human mean (upward-biased); ρ adj. is an approximate Spearman-Brown sensitivity adjustment using a shared reference factor."
+#| label: newest-models
+#| include: false
 
-if (nrow(llm_metrics) > 0 && nrow(human_avg) > 0) {
+# Compare the models added in December 2026 with GPT-5 Pro on the human-rated papers
+# that all of them rated (overall rating against the human mean).
+newest <- c("GPT-6.3 Astra", "Claude Opus 5.6", "Claude Fable 5.2")
+newest_all <- llm_metrics |>
+  filter(criteria == "overall", model %in% c("GPT-5 Pro", newest)) |>
+  select(paper, model, midpoint) |>
+  pivot_wider(names_from = model, values_from = midpoint)
+newest_human <- newest_all |>
+  drop_na() |>
+  inner_join(human_avg |> select(paper, human_mid), by = "paper")
 
-  scatter_full <- llm_metrics |>
-    filter(criteria == "overall") |>
-    inner_join(human_avg |> select(paper, human_mid), by = "paper") |>
-    filter(!is.na(human_mid), !is.na(midpoint))
-
-  # HH baseline on all matched papers (not restricted to opus_papers)
-  hh_pairs_full <- metrics_human |>
-    filter(criteria == "overall", paper %in% unique(scatter_full$paper)) |>
-    select(paper, evaluator, mid) |>
-    distinct() |>
-    group_by(paper) |>
-    filter(n() >= 2) |>
-    mutate(slot = paste0("E", row_number())) |>
-    ungroup() |>
-    pivot_wider(names_from = slot, values_from = c(mid, evaluator)) |>
-    filter(!is.na(mid_E1), !is.na(mid_E2))
-
-  hh_rho_full <- round(cor(hh_pairs_full$mid_E1, hh_pairs_full$mid_E2,
-                             method = "spearman"), 3)
-
-  k_full <- metrics_human |>
-    filter(criteria == "overall", paper %in% unique(scatter_full$paper)) |>
-    group_by(paper) |>
-    summarise(k = n_distinct(evaluator), .groups = "drop") |>
-    summarise(k = mean(k)) |>
-    pull(k)
-  sb_full <- sb_sensitivity_factor(hh_rho_full, k_full)
-
-  lfl_set_full <- hh_pairs_full$paper  # papers with >=2 human raters in full matched set
-
-  model_agreement_rows_full <- function(df) {
-    df |>
-      group_by(Model = model) |>
-      summarise(
-        N           = n(),
-        raw_rho     = cor(human_mid, midpoint, method = "spearman", use = "complete.obs"),
-        `Pearson r` = round(cor(human_mid, midpoint, use = "complete.obs"), 3),
-        `Mean bias` = sprintf("%+.1f", mean(midpoint - human_mid, na.rm = TRUE)),
-        MAE         = sprintf("%.1f", mean(abs(midpoint - human_mid), na.rm = TRUE)),
-        .groups     = "drop"
-      ) |>
-      arrange(desc(raw_rho)) |>
-      mutate(
-        flag           = ifelse(N < 15, "†", ""),
-        `Spearman ρ` = sprintf("%.3f%s", raw_rho, flag),
-        `ρ adj.`  = sprintf("%.3f%s", raw_rho * sb_full, flag),
-        `95% CI`       = mapply(spearman_ci95, raw_rho, N)
-      ) |>
-      select(Model, N, `Spearman ρ`, `ρ adj.`, `95% CI`,
-             `Pearson r`, `Mean bias`, MAE)
-  }
-
-  llm_matched_full <- model_agreement_rows_full(scatter_full |> filter(paper %in% lfl_set_full))
-  llm_all_full     <- model_agreement_rows_full(scatter_full)
-
-  hh_row_full <- tibble(
-    Model               = "Human–Human",
-    N                   = nrow(hh_pairs_full),
-    `Spearman ρ` = sprintf("%.3f", hh_rho_full),
-    `ρ adj.`  = "—",
-    `95% CI`            = spearman_ci95(hh_rho_full, nrow(hh_pairs_full)),
-    `Pearson r`         = round(cor(hh_pairs_full$mid_E1, hh_pairs_full$mid_E2), 3),
-    `Mean bias`         = "—",
-    MAE                 = "—"
-  )
-
-  n_mf <- nrow(llm_matched_full)
-  n_af <- nrow(llm_all_full)
-
-  tbl_full <- bind_rows(hh_row_full, llm_matched_full, llm_all_full)
-
-  knitr::kable(tbl_full, align = c("l", rep("r", ncol(tbl_full) - 1))) |>
-    kableExtra::row_spec(1, bold = TRUE, background = "#f0f8f0") |>
-    kableExtra::pack_rows(
-      sprintf("Restricted sample — available subset of %d H–H papers", nrow(hh_pairs_full)),
-      1, 1 + n_mf, bold = TRUE, italic = FALSE, color = "black"
-    ) |>
-    kableExtra::pack_rows(
-      "Full per-model sample — each model's own maximum N (secondary)",
-      2 + n_mf, 1 + n_mf + n_af, bold = FALSE, italic = TRUE
-    ) |>
-    kableExtra::footnote(symbol = "† N < 15 papers; estimates unreliable.")
+rho_between <- function(a, b, d = newest_human) cor(d[[a]], d[[b]], method = "spearman")
+rho_human <- function(model, d = newest_human) rho_between(model, "human_mid", d)
+bias_human <- function(model) mean(newest_human[[model]] - newest_human$human_mid)
+spread <- function(column) sprintf("%.1f", sd(newest_human[[column]]))
+n_rated <- function(model) sum(!is.na(newest_all[[model]]))
+n_below_gpt5 <- function(model) sum(newest_all[[model]] < newest_all$`GPT-5 Pro`, na.rm = TRUE)
+rho_models <- combn(c("GPT-5 Pro", newest), 2, function(m) rho_between(m[1], m[2]))
+# Mean rating minus the human mean by criterion and model, as shown in fig-criteria-heatmap
+gap_human <- function(which) {
+  llm_metrics |>
+    filter(model %in% newest, criteria %in% which, paper %in% matched_papers) |>
+    group_by(model, criteria) |>
+    summarise(llm = mean(midpoint, na.rm = TRUE), .groups = "drop") |>
+    left_join(metrics_human |>
+                filter(paper %in% matched_papers) |>
+                group_by(criteria) |>
+                summarise(human = mean(mid, na.rm = TRUE)), by = "criteria") |>
+    mutate(gap = llm - human) |>
+    pull(gap)
 }
+gap_strict <- gap_human(c("claims", "methods", "logic_comms", "open_sci"))
+gap_close  <- gap_human(c("adv_knowledge", "gp_relevance"))
+
+# Difference in correlation from GPT-5 Pro, with a paired-bootstrap 95% interval over papers
+diff_gpt5 <- function(method, d = newest_human) {
+  x <- as.matrix(d[c("GPT-5 Pro", newest)])
+  gain <- function(i) {
+    r <- cor(x[i, ], d$human_mid[i], method = method)[, 1]
+    r[newest] - r[["GPT-5 Pro"]]
+  }
+  set.seed(42)
+  draws <- replicate(10000, gain(sample(nrow(d), replace = TRUE)))
+  tibble(model = newest, diff = gain(seq_len(nrow(d))),
+         low  = apply(draws, 1, quantile, 0.025, na.rm = TRUE),
+         high = apply(draws, 1, quantile, 0.975, na.rm = TRUE))
+}
+diff_rho   <- diff_gpt5("spearman")
+diff_r     <- diff_gpt5("pearson")
+two_raters <- newest_human |> filter(paper %in% hh_pairs$paper)
+diff_two   <- bind_rows(diff_gpt5("spearman", two_raters), diff_gpt5("pearson", two_raters))
+fmt_diff   <- function(x) c("\u2014", sprintf("%+.2f [%.2f, %.2f]", round(x$diff, 2) + 0, round(x$low, 2) + 0, round(x$high, 2) + 0))
+stopifnot("The data no longer fit the paragraph on the newest models: rewrite it" =
+            all(diff_rho$low < 0, diff_rho$high > 0, diff_two$low < 0, diff_two$high > 0, diff_r$low > -0.05))
+
+cap_tbl_newest <- sprintf(
+  "GPT-5 Pro and the models added in December 2026: overall ratings against the human mean, on the %d human-rated papers that all of them rated. 'vs GPT-5 Pro' is the difference in the correlation, with a paired-bootstrap 95%% interval. Bias = LLM minus human mean. SD = standard deviation of the ratings (human mean: %s). Rated lower = papers rated lower than by GPT-5 Pro, of all papers that the model rated.",
+  nrow(newest_human), spread("human_mid"))
 ```
+
+*The next five paragraphs, @tbl-newest, @fig-scatter-newest and @tbl-memory were added by an AI agent (Claude Code) in December 2026, at Valentin Klotzbücher's request.*
+
+**The newest models.** GPT-6.3 Astra, Claude Opus 5.6, and Claude Fable 5.2 were added in December 2026, with the same prompt and schema and at high reasoning effort. GPT-6.3 Astra and Claude Fable 5.2 rated all `r n_rated("Claude Fable 5.2")` papers. Claude Opus 5.6 rated `r n_rated("Claude Opus 5.6")`, because its safety filter declined one, a study of lead exposure and children's learning (Crawfurd et al. 2023). @tbl-newest compares the three with GPT-5 Pro. Claude Fable 5.2 has the highest rank correlation with the human mean, but all three intervals for the difference from GPT-5 Pro include zero. Pearson's *r* is higher for all three than for GPT-5 Pro, by `r sprintf("%.2f", min(diff_r$diff))` to `r sprintf("%.2f", max(diff_r$diff))`, with intervals that lie almost entirely above zero. On the `r nrow(two_raters)` papers with at least two human raters, however, all intervals include zero for both measures. GPT-5 Pro also has the lowest mean absolute error (@tbl-agreement). Whether a newer model agrees better with the human evaluators therefore depends on the measure and on the papers. The models agree more closely with each other, with rank correlations of `r sprintf("%.2f", min(rho_models))` to `r sprintf("%.2f", max(rho_models))`. The highest is between Claude Opus 5.6 and Claude Fable 5.2, which put the papers in almost the same order.
+
+```{r}
+#| label: tbl-newest
+#| tbl-cap: !expr cap_tbl_newest
+
+tibble(
+  Model = c("GPT-5 Pro", newest),
+  `Spearman ρ` = sprintf("%.2f", sapply(Model, rho_human)),
+  diff_rho = fmt_diff(diff_rho),
+  `Pearson r` = sprintf("%.2f", sapply(Model, function(m) cor(newest_human[[m]], newest_human$human_mid))),
+  diff_r = fmt_diff(diff_r),
+  Bias = sprintf("%+.1f", sapply(Model, bias_human)),
+  SD = sapply(Model, spread),
+  `Rated lower` = c("\u2014", sprintf("%d of %d", sapply(newest, n_below_gpt5), sapply(newest, n_rated)))
+) |>
+  knitr::kable(align = c("l", rep("r", 7)),
+               col.names = c("Model", "Spearman ρ", "vs GPT-5 Pro", "Pearson r", "vs GPT-5 Pro", "Bias", "SD", "Rated lower"))
+```
+
+The level of the ratings differs more clearly (@fig-scatter-newest). All three rate nearly every paper below GPT-5 Pro, and on average below the human mean. On claims, methods, communication, and open science, their mean ratings are `r round(min(-gap_strict))` to `r round(max(-gap_strict))` points lower than those of the human evaluators. On advancing knowledge and global relevance, they are within about `r round(max(abs(gap_close)))` points of them (@fig-criteria-heatmap). They also use more of the scale than GPT-5 Pro, so the compression seen in GPT-5 Pro is not common to all models.
+
+```{r}
+#| label: fig-scatter-newest
+#| fig-cap: "Human mean overall rating (x-axis) vs LLM overall rating (y-axis) for GPT-5 Pro and the three models added in December 2026. Each point is one paper, and all panels show the same papers. The dashed diagonal is the identity line: points below it are papers that the model rates lower than the human mean."
+#| fig-width: 9
+#| fig-height: 9
+
+newest_long <- newest_human |>
+  pivot_longer(all_of(c("GPT-5 Pro", newest)), names_to = "model", values_to = "midpoint") |>
+  mutate(model = factor(model, levels = c("GPT-5 Pro", newest)))
+newest_note <- tibble(model = factor(levels(newest_long$model), levels = levels(newest_long$model))) |>
+  mutate(label = sprintf("Mean difference %+.1f\nRank correlation %.2f",
+                         sapply(as.character(model), bias_human), sapply(as.character(model), rho_human)))
+
+ggplot(newest_long, aes(x = human_mid, y = midpoint, fill = model)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(shape = 21, size = 3.2, color = "white", stroke = 0.6) +
+  geom_text(data = newest_note, aes(x = 100, y = 6, label = label), inherit.aes = FALSE,
+            hjust = 1, vjust = 0, size = 3.6, lineheight = 1.05, color = "grey30") +
+  scale_fill_manual(values = MODEL_COLORS, guide = "none") +
+  coord_fixed(xlim = c(0, 100), ylim = c(0, 100)) +
+  facet_wrap(~model, ncol = 2) +
+  labs(x = "Human mean rating (0\u2013100)", y = "LLM rating (0\u2013100)") +
+  theme_uj() +
+  theme(strip.text = element_text(size = 13, face = "bold"))
+```
+
+**Exposure to the human ratings.** The Unjournal publishes its evaluations, so a model may have seen the ratings it is compared with. For the three newest models this is possible for nearly every paper: all but two of the `r nrow(newest_human)` evaluation packages were public by October 2025, before the knowledge cutoff of GPT-6.3 Astra (18 May 2026) and the training-data cutoffs of Claude Fable 5.2 (June 2026) and Claude Opus 5.6 (October 2026).^[As stated by [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview), December 2026.] For GPT-5 Pro (30 September 2024) it is possible for about half of them. Closer agreement of a newer model with the human panel would therefore not show by itself that it judges better.
+
+```{r}
+#| label: memory-test
+#| include: false
+
+# What the newer models remember of the human ratings. Every question gave only the title of a
+# paper; scripts/memory_test.py has the questions and collected the answers.
+memory_models <- c("gpt-6.3-astra" = "GPT-6.3 Astra", "gpt-6.2-sol" = "GPT-6.2 Sol",
+                   "claude-opus-5-6" = "Claude Opus 5.6", "claude-fable-5-2" = "Claude Fable 5.2")
+memory_answers <- map_dfr(names(memory_models), function(m) {
+  file(sprintf("results/20261227_memory_test/%s.jsonl", m), encoding = "UTF-8") |>
+    jsonlite::stream_in(verbose = FALSE) |>
+    jsonlite::flatten() |>
+    mutate(model = memory_models[[m]])
+})
+memory_human <- rsx_research |>
+  filter(criteria == "overall", !is.na(middle_rating)) |>
+  mutate(title = str_remove_all(label_paper_title, "\\[.*?\\] ?| \\(EA forum post\\)") |>
+           str_remove_all("^[ .]+|[ .]+$")) |>
+  group_by(title) |>
+  summarise(human = mean(as.numeric(middle_rating)), paper = first(label_paper))
+memory <- memory_answers |>
+  filter(kind == "recall") |>
+  select(model, title, evaluated, claims = answer.remembers_evaluation,
+         chance = answer.chance_evaluated, recalled = answer.average_rating) |>
+  left_join(memory_answers |> filter(kind == "opinion") |> select(model, title, own = answer.own_rating),
+            by = c("model", "title")) |>
+  left_join(memory_human, by = "title")
+
+rho <- function(x, y) cor(x, y, method = "spearman")
+# Area under the curve with DeLong's 95% interval
+auc_ci <- function(yes, no) {
+  win <- outer(yes, no, ">") + outer(yes, no, "==") / 2
+  mean(win) + c(0, -1.96, 1.96) * sqrt(var(rowMeans(win)) / length(yes) + var(colMeans(win)) / length(no))
+}
+memory_result <- map_dfr(memory_models, function(m) {
+  d <- filter(memory, model == m, evaluated)
+  others <- filter(memory, model == m, !evaluated)
+  hits <- function(shift) sum(abs(d$recalled + shift - d$human) <= 1)
+  gain <- function(i) rho(d$recalled[i], d$human[i]) - rho(d$own[i], d$human[i])
+  set.seed(42)
+  draws <- replicate(10000, gain(sample(nrow(d), replace = TRUE)))
+  area <- auc_ci(d$chance, others$chance)
+  tibble(model = m, n = nrow(d), n_others = nrow(others),
+         claims = sum(d$claims), claims_others = sum(others$claims),
+         auc = area[1], auc_low = area[2], auc_high = min(1, area[3]),
+         rho_recalled = rho(d$recalled, d$human), rho_own = rho(d$own, d$human),
+         gain = gain(seq_len(nrow(d))), low = quantile(draws, 0.025, na.rm = TRUE), high = quantile(draws, 0.975, na.rm = TRUE),
+         hits = hits(0), luck = mean(sapply(c(-6:-3, 3:6), hits)))
+})
+mem <- function(m, column) memory_result[[column]][memory_result$model == m]
+# The same correlations on the papers of tbl-newest
+memory_newest <- function(m, column) {
+  d <- memory |> filter(model == m, evaluated) |> inner_join(newest_human, by = "paper")
+  stopifnot(nrow(d) == nrow(newest_human))
+  rho(d[[column]], d$human_mid)
+}
+# Difference between two correlations with the human mean, with a paired-bootstrap 95% interval
+pdf_minus_title <- map_dfr(newest, function(m) {
+  d <- memory |> filter(model == m, evaluated) |> inner_join(newest_human, by = "paper")
+  gain <- function(i) rho(d[[m]][i], d$human_mid[i]) - rho(d$own[i], d$human_mid[i])
+  set.seed(42)
+  draws <- replicate(10000, gain(sample(nrow(d), replace = TRUE)))
+  tibble(model = m, diff = gain(seq_len(nrow(d))), low = quantile(draws, 0.025), high = quantile(draws, 0.975))
+})
+fmt_range <- function(x) sprintf("%.2f to %.2f", min(x), max(x))
+claimed <- memory |> filter(evaluated, claims)
+p_hits <- function(m) binom.test(mem(m, "hits"), mem(m, "n"), max(mem(m, "luck"), 0.5) / mem(m, "n"), alternative = "greater")$p.value
+stopifnot("The data no longer fit the paragraphs on what the models remember: rewrite them" = all(
+  mem("GPT-6.3 Astra", "claims") == 0, mem("GPT-6.2 Sol", "claims") == 0,
+  mem("Claude Opus 5.6", "claims") == 3, mem("Claude Fable 5.2", "claims") == 2,
+  abs(claimed$recalled - claimed$human) <= 5,
+  memory_result$low[1:2] < 0, mem("Claude Opus 5.6", "low") > 0, mem("Claude Opus 5.6", "low") < 0.05,
+  p_hits("GPT-6.3 Astra") > 0.05, p_hits("GPT-6.2 Sol") > 0.05, p_hits("Claude Fable 5.2") < 0.005,
+  pdf_minus_title$low < 0, pdf_minus_title$high > 0))
+
+cap_tbl_memory <- sprintf(
+  "What the models remember of the human ratings when they are given only a paper's title: %d papers with a human overall rating and %d that The Unjournal considered but did not evaluate. Says it remembers: evaluated papers + other papers whose evaluation the model says it remembers. Tells apart: area under the curve of its estimated chance that The Unjournal has evaluated the paper, with a 95%% interval; 0.5 is guessing, and values somewhat above it can also reflect a sense of what The Unjournal selects. The next two columns are rank correlations with the human mean, and the difference has a paired-bootstrap 95%% interval. Within 1 point: evaluators' ratings, as given by the model, that are within one point of the human mean; in parentheses, the number expected by chance (the average when all of them are shifted by 3 to 6 points).",
+  memory_result$n[1], memory_result$n_others[1])
+```
+
+**What the newest models remember.** We asked the models about the papers with only the title, without the PDF or internet access.^[The exact questions and all answers are in the repository: [script](https://github.com/valentinklotzbuecher/llm-uj-research-eval/blob/working-paper/scripts/memory_test.py), [answers](https://github.com/valentinklotzbuecher/llm-uj-research-eval/tree/working-paper/results/20261227_memory_test).] The questions covered the `r memory_result$n[1]` papers with a human overall rating (`r sum(unique(filter(memory, evaluated)$paper) %in% matched_papers)` of them in our sample) and `r memory_result$n_others[1]` that The Unjournal had considered but not evaluated. Each model estimated how likely it is that The Unjournal has evaluated the paper, and which average overall rating the evaluators gave. Separately, and without mention of The Unjournal, it gave its own rating of the evaluated papers. A model that remembers the evaluations should come closer to the human mean when it names the evaluators' rating than with its own. GPT-6.3 Astra shows no sign of this (@tbl-memory), and neither does GPT-6.2 Sol, whose separate PDF run is excluded here because its requested Pro mode could not be confirmed consistently. The two Claude models do show signs. Claude Opus 5.6 comes closer with the evaluators' rating than with its own, although the interval only just excludes zero. Claude Fable 5.2 is within one point of the human mean for `r mem("Claude Fable 5.2", "hits")` papers, where about `r round(mem("Claude Fable 5.2", "luck"))` would be expected by chance. The clearest evidence is what they say. Claude Opus 5.6 said that it remembered three of the evaluations and Claude Fable 5.2 two, and the ratings they named for these papers are within 5 points of the human mean. For one of them, Claude Fable 5.2 recalled ratings "from about 40 to 80"; the evaluators had given 40, 65, and 80. Such statements can also be wrong: Claude Fable 5.2 remembered an evaluation of one paper that has none.
+
+```{r}
+#| label: tbl-memory
+#| tbl-cap: !expr cap_tbl_memory
+
+memory_result |>
+  transmute(
+    model,
+    sprintf("%d + %d", claims, claims_others),
+    sprintf("%.2f [%.2f, %.2f]", auc, auc_low, auc_high),
+    sprintf("%.2f", rho_recalled),
+    sprintf("%.2f", rho_own),
+    sprintf("%+.2f [%.2f, %.2f]", gain, low, high),
+    sprintf("%d (%.0f)", hits, luck)
+  ) |>
+  mutate(across(-model, ~ gsub(" ", "\u00a0", .x))) |>  # keeps each interval on one line
+  knitr::kable(align = c("l", rep("r", 6)),
+               col.names = c("Model", "Says it remembers", "Tells apart", "Evaluators' rating", "Own rating", "Difference", "Within 1 point"))
+```
+
+Much of the agreement is there without the PDF. On the papers of @tbl-newest, the three models' own ratings from the title, given in answer to a much shorter question, have rank correlations of `r fmt_range(sapply(newest, memory_newest, "own"))` with the human mean, against `r fmt_range(sapply(newest, rho_human))` for their ratings of the PDFs. All three intervals for the difference include zero, so this sample does not show how much reading the PDF adds. Asked for the evaluators' rating, the two Claude models do as well with the title alone (`r sprintf("%.2f", memory_newest("Claude Opus 5.6", "recalled"))` and `r sprintf("%.2f", memory_newest("Claude Fable 5.2", "recalled"))`) as with the PDF (`r sprintf("%.2f", rho_human("Claude Opus 5.6"))` and `r sprintf("%.2f", rho_human("Claude Fable 5.2"))`). Agreement with the human panel therefore says little by itself about how well these models judge a paper by reading it. The test has limits. It can miss a vague memory, or one of only a few papers. GPT-5 Pro could not be tested, because OpenAI shut it down on 11 December 2026.
 
 **Human baseline context.** Human percentile ratings are a noisy reference signal, not ground truth: even expert evaluators given the same paper differ systematically, reflecting genuine uncertainty in what a "correct" score would be. @tbl-human-baseline quantifies this noise as Krippendorff's α~HH~. The α~HL~ columns show how close each LLM comes to that level. Here α~HL~ is the reliability of the augmented panel, so its similarity to α~HH~ is a descriptive stability check rather than evidence of evaluator equivalence. Models with sparse coverage change only part of that panel. Low values alone cannot distinguish reference disagreement from model failure.
 
 ```{r}
 #| label: tbl-human-baseline
-#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both retain individual human ratings within the Opus-defined paper set; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
+#| tbl-cap: "Krippendorff's α~HH~ (agreement within the human-evaluator panel) vs α~HL~ (agreement when the LLM is added to that panel) by criterion. Both use the individual human ratings of all human-rated papers; the added model row has missing values where model ratings are unavailable. Similar values describe panel stability and do not establish human-model equivalence. Column headers show N papers per model; models with N < 15 (marked †) are unreliable."
 #| code-fold: true
 
 if (requireNamespace("irr", quietly = TRUE)) {
@@ -645,7 +810,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   # Compute human-human alpha (each evaluator as separate rater)
   compute_hh_alpha <- function(criterion) {
     human_wide <- metrics_human |>
-      filter(criteria == criterion, paper %in% opus_papers) |>
+      filter(criteria == criterion, paper %in% matched_papers) |>
       select(paper, evaluator, mid) |>
       distinct() |>
       pivot_wider(names_from = paper, values_from = mid)
@@ -665,7 +830,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   compute_hl_alpha <- function(criterion, model_name) {
     # Individual human ratings: rows = evaluators, cols = papers
     human_wide <- metrics_human |>
-      filter(criteria == criterion, paper %in% opus_papers) |>
+      filter(criteria == criterion, paper %in% matched_papers) |>
       select(paper, evaluator, mid) |>
       distinct() |>
       pivot_wider(names_from = paper, values_from = mid)
@@ -675,7 +840,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
 
     # LLM ratings as a named vector over the same papers
     llm_vals <- llm_metrics |>
-      filter(criteria == criterion, model == model_name, paper %in% opus_papers) |>
+      filter(criteria == criterion, model == model_name, paper %in% matched_papers) |>
       select(paper, midpoint) |>
       distinct()
 
@@ -698,7 +863,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
   # Get unique LLM models and their paper counts (to flag low-N columns)
   llm_models <- unique(llm_metrics$model)
   model_n_df <- llm_metrics |>
-    filter(criteria == "overall", paper %in% opus_papers) |>
+    filter(criteria == "overall", paper %in% matched_papers) |>
     group_by(model) |>
     summarise(n = n_distinct(paper), .groups = "drop")
   model_n_map <- setNames(model_n_df$n, model_n_df$model)
@@ -745,7 +910,7 @@ if (requireNamespace("irr", quietly = TRUE)) {
 }
 ```
 
-Both α~HH~ and α~HL~ are computed on the same individual human-rater scores—not the human mean—making the comparison symmetric: α~HL~ asks whether adding the LLM to the human panel maintains the same level of agreement as the humans achieve among themselves. Where α~HL~ ≈ α~HH~, the LLM is behaving like an additional human evaluator. Criteria where α~HH~ is already low indicate genuine evaluator disagreement; low α~HL~ there reflects task difficulty rather than a model failure.
+Both α~HH~ and α~HL~ are computed on the same individual human-rater scores—not the human mean—making the comparison symmetric: α~HL~ asks whether adding the LLM to the human panel maintains the same level of agreement as the humans achieve among themselves. Where α~HL~ ≈ α~HH~, adding the model changes panel agreement little. This does not establish equivalence to a human evaluator. Low agreement within the human panel makes differences harder to interpret.
 
 **Criteria-level patterns.** @fig-criteria-heatmap displays the mean rating each evaluator type assigns across the seven criteria. Criteria where all models and humans converge (similar colour intensity) suggest robust agreement on that dimension; criteria with divergent columns indicate systematic differences in how humans and LLMs weigh that aspect of quality.
 
@@ -777,8 +942,11 @@ criteria_means <- bind_rows(
 if (nrow(criteria_means) > 0) {
   ggplot(criteria_means, aes(x = criteria_label, y = model, fill = mean_rating)) +
     geom_tile(color = "white", linewidth = 0.5) +
-    geom_text(aes(label = round(mean_rating, 0)), size = 4.2, color = "white", fontface = "bold") +
-    scale_fill_gradient(low = "#f0f0f0", high = UJ_ORANGE, limits = c(40, 80), name = "Mean rating") +
+    geom_text(aes(label = round(mean_rating, 0), color = mean_rating < 65),
+              size = 4.2, fontface = "bold", show.legend = FALSE) +
+    scale_color_manual(values = c("TRUE" = "grey25", "FALSE" = "white")) +
+    scale_fill_gradient(low = "#f0f0f0", high = UJ_ORANGE, limits = c(40, 80),
+                        oob = scales::squish, name = "Mean rating") +
     labs(x = NULL, y = NULL) +
     theme_uj() +
     theme(axis.text.x = element_text(angle = 30, hjust = 1, size = 11),

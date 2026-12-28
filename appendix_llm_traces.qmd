@@ -42,7 +42,7 @@ The main text reports coverage-precision scatter and summary statistics. The fol
 ::: {.content-visible when-format="html"}
 This appendix presents detailed LLM evaluations for each paper, including:
 
-- **Numerical ratings** from all six models and human evaluators (where available)
+- **Numerical ratings** from all nine models and human evaluators (where available)
 - **Assessment summaries** (collapsible) — the model's written evaluation; available for all models including Claude Opus 4.6
 - **Key issues** (GPT-5.2 Pro only) — numbered list of methodological and evidential concerns
 - **Reasoning traces** (collapsible, GPT-5 Pro only) — internal reasoning process; not available for Claude Opus 4.6, which was run without extended thinking enabled (a re-run with thinking is planned)
@@ -74,9 +74,15 @@ library(kableExtra)
 MODEL_DIRS <- list(
   "gpt5_pro_updated_jan2026" = "GPT-5 Pro",
   "gpt52_pro_focal_jan2026" = "GPT-5.2 Pro",
+  # GPT-6.3 Astra: one model, three run directories
+  "20261224_gpt-6.3-astra_modular_v2_1paper_test" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_10paper" = "GPT-6.3 Astra",
+  "20261224_gpt-6.3-astra_modular_v2_remaining49" = "GPT-6.3 Astra",
   "gpt_4o_mini_2024_07_18" = "GPT-4o-mini",
   "claude_sonnet_4_20250514" = "Claude Sonnet 4",
   "claude_opus_4_6" = "Claude Opus 4.6",
+  "20261227_claude-opus-5-6_modular_v2" = "Claude Opus 5.6",
+  "20261227_claude-fable-5-2_modular_v2" = "Claude Fable 5.2",
   "gemini_2.0_flash" = "Gemini 2.0 Flash"
 )
 
@@ -122,7 +128,8 @@ parse_paper_json <- function(path, model_name) {
   tryCatch({
     r <- jsonlite::fromJSON(path, simplifyVector = FALSE)
 
-    # Extract parsed metrics (check r$parsed first, then output_text)
+    # Extract parsed metrics (check r$parsed first, then output_text). [["output"]] is
+    # exact: r$output would match output_text in files that have no output field.
     parsed <- NULL
     if (!is.null(r$parsed) && length(r$parsed) > 0) {
       parsed <- r$parsed
@@ -131,8 +138,8 @@ parse_paper_json <- function(path, model_name) {
       txt <- sub("^\\s*```[a-z]*\\s*\n?", "", txt)
       txt <- sub("\\s*```\\s*$", "", txt)
       parsed <- jsonlite::fromJSON(txt, simplifyVector = TRUE)
-    } else if (!is.null(r$output)) {
-      msg <- purrr::detect(r$output, ~ .x$type == "message", .default = NULL)
+    } else if (!is.null(r[["output"]])) {
+      msg <- purrr::detect(r[["output"]], ~ .x$type == "message", .default = NULL)
       if (!is.null(msg) && length(msg$content) > 0) {
         parsed <- jsonlite::fromJSON(msg$content[[1]]$text, simplifyVector = TRUE)
       }
@@ -174,8 +181,8 @@ parse_paper_json <- function(path, model_name) {
 
     # Extract reasoning trace (GPT-5 Pro only)
     reasoning <- NA_character_
-    if (!is.null(r$output)) {
-      reasoning_block <- purrr::detect(r$output, ~ .x$type == "reasoning", .default = NULL)
+    if (!is.null(r[["output"]])) {
+      reasoning_block <- purrr::detect(r[["output"]], ~ .x$type == "reasoning", .default = NULL)
       if (!is.null(reasoning_block) && !is.null(reasoning_block$summary)) {
         texts <- purrr::map_chr(reasoning_block$summary, ~ .x$text %||% "")
         reasoning <- paste(texts, collapse = "\n\n")
@@ -225,19 +232,18 @@ load_paper_llm_data <- function(paper_name) {
     if (is.null(path)) next
 
     result <- parse_paper_json(path, model_name)
-    if (!is.null(result)) {
-      if (!is.null(result$metrics)) {
-        all_metrics[[length(all_metrics) + 1]] <- result$metrics
-      }
-      if (!is.null(result$assessment) && !is.na(result$assessment)) {
-        all_assessments[[model_name]] <- result$assessment
-      }
-      if (!is.null(result$key_issues) && length(result$key_issues) > 0) {
-        all_key_issues[[model_name]] <- result$key_issues
-      }
-      if (!is.na(result$reasoning) && nchar(result$reasoning) > 0) {
-        reasoning <- result$reasoning
-      }
+    if (is.null(result)) stop("Could not read ", path)  # do not drop a model silently
+    if (!is.null(result$metrics)) {
+      all_metrics[[length(all_metrics) + 1]] <- result$metrics
+    }
+    if (!is.null(result$assessment) && !is.na(result$assessment)) {
+      all_assessments[[model_name]] <- result$assessment
+    }
+    if (!is.null(result$key_issues) && length(result$key_issues) > 0) {
+      all_key_issues[[model_name]] <- result$key_issues
+    }
+    if (model_name == "GPT-5 Pro" && !is.na(result$reasoning) && nchar(result$reasoning) > 0) {
+      reasoning <- result$reasoning
     }
   }
 
@@ -248,6 +254,16 @@ load_paper_llm_data <- function(paper_name) {
     reasoning = reasoning
   )
 }
+
+# The models write plain text. Quarto would read "@handle" as a citation and
+# what stands between two "^" as a superscript.
+as_text <- function(x) gsub("([@^])", "\\\\\\1", x)
+
+# Two papers whose human label differs from the file name (see canon_paper in results.qmd)
+HUMAN_LABELS <- c(
+  "Trammel and Aschenbrenner 2025" = "Trammel and Aschenbrenner 2024",
+  "Liang et al. 2021" = "Liang et al 2023"
+)
 
 # Load human data
 load_human_ratings <- function() {
@@ -279,12 +295,12 @@ load_human_ratings <- function() {
 
   rsx |>
     filter(!is.na(label_paper)) |>
-    group_by(paper = label_paper, criteria) |>
+    group_by(paper = dplyr::recode(label_paper, !!!HUMAN_LABELS), criteria) |>
     summarise(
       midpoint = mean(as.numeric(middle_rating), na.rm = TRUE),
       lower = mean(as.numeric(lower_ci), na.rm = TRUE),
       upper = mean(as.numeric(upper_ci), na.rm = TRUE),
-      n_evals = n(),
+      n_evals = sum(is.finite(as.numeric(middle_rating))),
       .groups = "drop"
     ) |>
     mutate(
@@ -372,7 +388,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
       human_paper <- human_ratings |>
         filter(paper == !!paper) |>
         mutate(metric_display = canon_metric(metric)) |>
-        filter(!is.na(metric_display), is.finite(midpoint), is.finite(lower), is.finite(upper))
+        filter(is.finite(midpoint))
 
       if (nrow(human_paper) > 0) {
         combined_metrics <- bind_rows(
@@ -382,13 +398,10 @@ for (paper in c(focal_in_corpus, other_papers)) {
       }
     }
 
-    # Drop tier metrics for this appendix table to avoid cross-model inconsistencies
+    # Keep the seven percentile metrics that humans and models share, without the journal
+    # tiers and the criteria that only humans rated, and drop missing ratings
     combined_metrics <- combined_metrics |>
-      filter(!metric_display %in% c("tier_should", "tier_will"))
-
-    # Remove rows with missing metric labels or non-finite values (e.g., spurious rows)
-    combined_metrics <- combined_metrics |>
-      filter(!is.na(metric_display), is.finite(midpoint), is.finite(lower), is.finite(upper))
+      filter(metric_display %in% metric_order[1:7], is.finite(midpoint))
 
     # Collapse duplicates (e.g., multiple human evaluators) before pivoting
     combined_metrics <- combined_metrics |>
@@ -405,10 +418,11 @@ for (paper in c(focal_in_corpus, other_papers)) {
     # Pivot to wide format for table
     ratings_wide <- combined_metrics |>
       mutate(
-        rating_str = dplyr::case_when(
-          model == "Human" & is.finite(n_evals) ~ sprintf("%.0f [%.0f–%.0f] (n=%d)", midpoint, lower, upper, n_evals),
-          TRUE ~ sprintf("%.0f [%.0f–%.0f]", midpoint, lower, upper)
-        )
+        # Some human evaluators gave no interval
+        interval = ifelse(is.finite(lower) & is.finite(upper),
+                          sprintf(" [%.0f–%.0f]", lower, upper), ""),
+        n_label = ifelse(is.finite(n_evals), sprintf(" (n=%d)", as.integer(n_evals)), ""),
+        rating_str = paste0(sprintf("%.0f", midpoint), interval, n_label)
       ) |>
       select(model, metric_display, rating_str) |>
       pivot_wider(names_from = model, values_from = rating_str, values_fill = "—")
@@ -419,11 +433,12 @@ for (paper in c(focal_in_corpus, other_papers)) {
       arrange(metric_display) |>
       rename(Metric = metric_display)
 
-    # Print table
+    # Print table, in a box that scrolls sideways on narrow screens
+    cat("::: {style=\"overflow-x: auto;\"}\n")
     print(knitr::kable(ratings_wide, align = c("l", rep("r", ncol(ratings_wide) - 1))) |>
       kableExtra::kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
                                  full_width = FALSE, font_size = 12))
-    cat("\n\n")
+    cat("\n:::\n\n")
 
   } else {
     cat("*No numerical ratings available.*\n\n")
@@ -438,7 +453,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
 
         cat(sprintf("::: {.callout-note collapse=\"true\"}\n"))
         cat(sprintf("## %s Assessment\n\n", model_name))
-        cat(assessment, "\n")
+        cat(as_text(assessment), "\n")
         cat(":::\n\n")
       }
     }
@@ -458,7 +473,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
         cat(sprintf("::: {.callout-warning collapse=\"false\"}\n"))
         cat(sprintf("## %s: Key Issues Identified\n\n", model_name))
         for (i in seq_along(issues)) {
-          cat(sprintf("%d. %s\n", i, issues[i]))
+          cat(sprintf("%d. %s\n", i, as_text(issues[i])))
         }
         cat("\n:::\n\n")
       }
@@ -474,7 +489,7 @@ for (paper in c(focal_in_corpus, other_papers)) {
       cat("::: {.callout-tip collapse=\"true\"}\n")
       cat("## GPT-5 Pro Reasoning Trace\n\n")
       cat("::: {.small}\n")
-      cat(llm_data$reasoning, "\n")
+      cat(as_text(llm_data$reasoning), "\n")
       cat(":::\n")
       cat(":::\n\n")
     } else {
