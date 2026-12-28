@@ -44,6 +44,10 @@ are unnecessary for consolidating the source.
 
 **Proposed observational comparison.** Keep the existing primary analyses unchanged. For new cases, use the existing workflow to record privately which critique version was offered and when, ideally from delivery records. Distinguish reported use, nonuse and unknown use from other AI assistance. Timestamp and freeze the model’s own assessment and separate forecast before human feedback. Record the paper, model and prompt versions, retrieval context, prior public reviews and whether the forecast used the shared critique. Average errors within project first. Comparisons with unshared outputs are descriptive because model quality, shared errors and selective sharing can affect agreement.
 
+**What could 15 projects tell us?** Start with a decision. How often would AI need to miss a consequential error for human checking to justify its cost? Treat each project as a cluster. Roughly 30 reports and their individual critiques do not provide 30 independent paper comparisons. For paired comparisons, consistent differences with little residual variation can yield precise estimates even here. Frequentist precision depends on the quantity estimated, variance and dependence. Power also depends on the effect size of interest.
+
+A few diagnostic observations can shift a posterior median substantially. A large shift and a narrow posterior are separate possibilities. Show how both depend on plausible priors and model assumptions. Even a precise estimate for these selected papers may transfer poorly to other fields or future models. Judge the evidence by whether it changes the decision. The analysis method remains open.
+
 **Optional two-paper pilot, undecided.** If volunteers can record initial judgments before seeing critiques without disrupting review, check whether subsequent revisions change actionable advice. Use this to assess feasibility. A randomized study would require a separate decision.
 
 ### Before expanding the benchmark
