@@ -36,10 +36,19 @@ are unnecessary for consolidating the source.
 2. **How well can a model predict what people will say?** The existing full-paper prompt asks for the model’s own assessment. On incoming papers, separately ask it to forecast a typical Unjournal evaluation. Freeze both outputs on the same inputs before human reports arrive. For example, compare each output’s absolute error against the same individual overall ratings, averaging within paper first. Include a simple historical baseline fixed in advance. Predicting people accurately does not establish that their judgments are correct.
 3. **Which system helps whom, at what cost?** An author deciding what to revise and a research user deciding how much to rely on a claim may value different points. For each use, check which consequential insights a person with ordinary AI access contributes beyond a strong AI review, and which the AI contributes beyond the person. Distinguish points absent from the AI review from points the model failed to predict. A surprise could be an error. Verify it against the evidence and record the change in advice and the time required.
 
+### AI economics and governance stream
+
+**Funded scope and current practice.** The grant provides for about 15 evaluation packages. The working assumption is roughly two human reports per paper or project (about 30 reports in total). Evaluators receive relevant AI critiques and error checks. The team does not share AI numeric ratings. Useful evaluations come first. Do not withhold or delay useful material solely to improve the study.
+
+**Two ways agreement can arise.** A model may have seen an older public evaluation. Conversely, a critique supplied to an evaluator may shape both their comments and their rating. Freezing a forecast before submission still lets us test how well it predicts AI-assisted evaluations in practice. Agreement alone cannot establish independent judgment.
+
+**Proposed observational comparison.** Keep the existing primary analyses unchanged. For new cases, use the existing workflow to record privately which critique version was offered and when, ideally from delivery records. Distinguish reported use, nonuse and unknown use from other AI assistance. Timestamp and freeze the model’s own assessment and separate forecast before human feedback. Record the paper, model and prompt versions, retrieval context, prior public reviews and whether the forecast used the shared critique. Average errors within project first. Comparisons with unshared outputs are descriptive because model quality, shared errors and selective sharing can affect agreement.
+
+**Optional two-paper pilot, undecided.** If volunteers can record initial judgments before seeing critiques without disrupting review, check whether subsequent revisions change actionable advice. Use this to assess feasibility. A randomized study would require a separate decision.
+
 ### Before expanding the benchmark
 
 - Read the [title-only memory test](https://llm-uj-research-eval.netlify.app/results_ratings#tbl-memory) alongside its [design and limitations](results/20261227_memory_test/README.md). Familiarity with a paper, recall of a published evaluation and an informed guess from the title can all produce agreement. Self-reported recall cannot settle exposure. The title and PDF prompts also differ.
-- For new cases, log prior public versions, available reviews, retrieval, model context and any exposure to the study outputs. Record ordinary AI assistance separately. A prospective forecast can target current practice, including AI use. Testing the effect of supplying a review requires a separate design.
 - Have people read the paper and check [critique matches](results/match_audit/README.md) before interpreting coverage. Match accuracy, substantive correctness and practical usefulness require different judgments. Decide whether explicit forecasting belongs in a follow-up paper before expanding the current one.
 
 ### Coordinating work
