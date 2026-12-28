@@ -577,7 +577,7 @@ one, are in `HOSTING_PLAN.md`.
 
 **Purpose:** Automatically sync Unjournal evaluation markdown files from the [unjournaldata](https://github.com/unjournal/unjournaldata) repository.
 
-**Schedule:** Weekly (Mondays at 6 AM UTC) or manual trigger
+**Schedule:** Paused since December 2026, manual trigger only. The job needs `code/harvest_pubpub_assets.py`, which moved from `unjournaldata` to the private `unjournal-database` repository on 10 September 2026, so a run stops at the harvest step. `data/unjournal_evaluations/` is unchanged since December 2025. It was set for Mondays at 6 AM UTC.
 
 **What it does:**
 1. Clones the unjournaldata repository
