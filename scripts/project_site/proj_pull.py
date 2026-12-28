@@ -30,12 +30,21 @@ def get(url, raw=False):
 site = json.loads(get(f"https://api.netlify.com/api/v1/sites/{SITE}"))
 dep = site["published_deploy"]["id"]
 print("published deploy:", dep)
-files = json.loads(get(f"https://api.netlify.com/api/v1/deploys/{dep}/files?per_page=200"))
-print("files:", len(files))
+# Netlify can cap the response at 100 entries even when asked for more.
+# A partial manifest would delete live files on the next digest deploy.
 manifest = {}
-for f in files:
-    path = f["id"]
-    manifest[path] = f["sha"]
+page = 1
+while True:
+    files = json.loads(get(f"https://api.netlify.com/api/v1/deploys/{dep}/files?per_page=100&page={page}"))
+    if not files:
+        break
+    for f in files:
+        path = f["id"]
+        if path in manifest:
+            raise RuntimeError(f"Repeated deploy file {path} on page {page}")
+        manifest[path] = f["sha"]
+    page += 1
+print("files:", len(manifest))
 # The API returns metadata, not raw file bytes, so pages are rebuilt from git
 # source by proj_build.py and checked against these hashes.
 OUT.mkdir(parents=True, exist_ok=True)
