@@ -18,15 +18,15 @@ The frame is not agreed between the authors yet.
 
 ## Title
 
-The main title is known and linked, so I would keep it and change only what follows the colon.
+The main title is known and linked, so I would keep its words and change what follows them.
 
-1. **Just Ask the Model: How One-Shot LLM Evaluations of Research Differ from Paid Expert Evaluations** (my suggestion: it
-   says what is compared and that the paper is about differences)
-2. Just Ask the Model? LLM and Expert Evaluations of the Same Research Papers (the question mark turns the title from a
-   recommendation into a question)
-3. Similar Order, Different Scale: LLM and Expert Ratings of the Same Research Papers (states the main result; drops the
-   known title)
-4. Just Ask the Model: A Descriptive Comparison of One-Shot LLM Evaluations and Structured Expert Evaluations (plainest)
+1. **Just Ask the Model? LLM and Expert Evaluations of the Same Research Papers** (my suggestion: the question mark turns
+   the title from advice into a question, which is what the paper now answers, and the rest says plainly what is compared)
+2. Just Ask the Model: How One-Shot LLM Evaluations of Research Differ from Paid Expert Evaluations (says that the paper
+   is about differences; longer)
+3. Just Ask the Model: A Descriptive Comparison of One-Shot LLM Evaluations and Structured Expert Evaluations (plainest)
+4. Same Papers, Different Scales: LLM and Expert Ratings of Research (states the clearest result; drops the known title
+   and leaves out the critiques)
 
 The name of the PDF follows the title, so its address changes with any of these.
 
@@ -44,8 +44,8 @@ claims, methods, communication and open science, and close to them on a paper's 
 models order the papers much alike (rank correlations of 0.78 to 0.96), far more than two evaluators do (0.34). Measured
 against an evaluator, a model's order and a second evaluator's order cannot be told apart in this sample; the comparison
 is imprecise, and the models reach much of their agreement from a paper's title alone. Third, a model's critique raises
-more of an evaluator's concerns than a second evaluator's critique does, according to automated judges. The papers were
-public before the models were trained, and so were nearly all evaluations for the four later models. The results
+more of an evaluator's concerns than a second evaluator's critique does, according to three automated judges. The papers
+were public before the models were trained, and so were nearly all evaluations for the four later models. The results
 therefore describe how model evaluations differ from expert evaluations. They do not show that a model can stand in for
 an expert.
 
@@ -123,10 +123,12 @@ from the title alone, the four later models already reach rank correlations of 0
 against 0.51 to 0.57 with the PDF.
 
 Third, a model's critique overlaps with an evaluator's critique more than a second evaluator's does. On 30 papers, a
-one-shot report by Claude Opus 5.5 raised 61% of an individual evaluator's issues according to one automated judge and
-35% according to a stricter one. A second evaluator raised 36% and 22% of the same issues, and a placebo that pairs the
-evaluations of one paper with the model's report on another gives 2% and 1%. The matches were made by automated judges;
-a third judge and a check by the authors are under way *(to be updated with their results)*. Whether the issues that
+one-shot report by Claude Opus 5.5 raised 35%, 45% or 61% of an individual evaluator's issues, depending on which of
+three automated judges decides what counts as the same issue. A second evaluator raised 22%, 28% or 36% of the same
+issues. The judges disagree on the level and agree on the comparison: each puts the model's share at 1.6 to 1.7 times
+the second evaluator's. A placebo that pairs the evaluations of one paper with the model's report on another gives 1% to
+2%. The judges are language models, and two of the three come from the developer of the model that wrote the reports.
+A check of a sample of matches by the authors is under way *(to be updated with its result)*. Whether the issues that
 only the model raises are right, and whether the issues that only an evaluator raises matter more, is not assessed here.
 
 These results describe how model evaluations differ from expert evaluations on papers that both could know. The papers,
@@ -157,7 +159,7 @@ Not done; listed so that the size of the change is clear.
   separate list of issues. The text should say so where the comparison is introduced.
 - **`discussion.qmd`:** the first paragraph is rewritten. Compression is no longer "the most consistent pattern": it holds
   for GPT-5 Pro only.
-- **Appendix A:** the four checks of 28 December would be added (below).
+- **Appendix A:** the checks of 28 December would be added (below).
 - **Book:** the Codex pilot, the persistent-misses diagnostic, the paper-response analysis and the context page on other AI
   review tools would move to the project site or to the follow-up project. This is David's material, so it is his call.
 - **Callouts in `index.qmd`:** "What the date above means" stays. The tip on issues can stay under the introduction. The
@@ -174,7 +176,7 @@ Not done; listed so that the size of the change is clear.
 | Two evaluators 0.34 (0.06 to 0.57); GPT-5 Pro 0.49 adjusted, difference −0.10 to 0.37 | Results, main agreement table and its text |
 | Models with the evaluators' mean 0.48 to 0.57 | Appendix A, Table A.3 |
 | Title alone 0.35 to 0.47, with the PDF 0.51 to 0.57 | Appendix A, text under the memory table |
-| Issues: 61% and 35%; 36% and 22%; placebo 2% and 1% | `results/critique_overlap_scaled_2026-11-10/summary.md` |
+| Issues: 35%, 45% or 61%; 22%, 28% or 36%; placebo 1% to 2% | `results/critique_overlap_scaled_2026-11-10/summary.md` for the first and the third value, `results/critique_overlap_third_judge_2026-12-28/summary.md` for the second |
 | All but one evaluation package public before the later models' cutoffs | Appendix A, "Exposure to the human ratings" |
 | At most 3 of 58 evaluations recalled; Claude models know 56 and 57 of 58 papers | `results/20261227_memory_test/summary.txt` |
 | 9 of 47 journal outcomes known | Results, journal-tier section |
@@ -188,3 +190,18 @@ New checks of 28 December, computed once with ad-hoc code and not yet in the pap
 - For the two Claude models, the rating from the title alone and the rating with the PDF order the papers almost alike
   (rank correlation 0.85).
 - Rating every paper 75 is off by 12.3 points from a single evaluator; a second evaluator is off by 12.0.
+
+Two further checks of 28 December are stored with their scripts and results. Subagents of a Claude Code session ran
+them, so they are AI checks:
+
+- **A third judge** for the issue comparison, Claude Fable 5.2 on the same blinded lists
+  (`results/critique_overlap_third_judge_2026-12-28/`). The model's report raises 45% of an evaluator's issues and a
+  second evaluator 28%, a difference of 18 points (11 to 25). The model's share is the higher one in 25 of 30 papers.
+  Where the two earlier judges disagree, the third sides with the more generous one on about four issues in ten.
+- **A second reading of 12 of the 61 evaluations** against the issue lists taken from them
+  (`results/critique_overlap_list_check_2026-12-28/`). Of 142 listed issues, 127 are faithful to the evaluation, 10
+  partly and 5 are not concerns of the evaluator. 14 repeat another listed issue. The reader found 9 concerns that the
+  lists do not have, 2 of them major. The lists are a fair basis for the comparison.
+
+Still to come is the check by a person: the 50 sampled matches, read without the judges' verdicts
+(`scripts/match_audit_blind.py`).

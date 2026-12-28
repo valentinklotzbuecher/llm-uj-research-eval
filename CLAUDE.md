@@ -433,6 +433,22 @@ The script produces detailed JSON with:
 - OpenAI API key in `key/openai_key.txt` with sufficient credits
 - Default model: `gpt-5.2-pro` (configurable via `--model` flag)
 
+### Issue comparison on 30 papers and its checks
+
+`results/critique_overlap_scaled_2026-11-10/` is the current issue comparison: 30 papers, issue lists taken from 61
+evaluations, two AI judges. `scripts/critique_overlap_pilot.py` and `scripts/critique_overlap_scale.py` made it. Three
+checks were added on 28 December 2026. Subagents of a Claude Code session or a person run them, so they make no API
+calls:
+
+- `scripts/critique_overlap_third_judge.py`: a third judge on the same blinded lists
+  (`results/critique_overlap_third_judge_2026-12-28/`).
+- `scripts/critique_overlap_list_check.py`: a second reading of 12 evaluations against the issue lists taken from them
+  (`results/critique_overlap_list_check_2026-12-28/`).
+- `scripts/match_audit_blind.py`: the 50-item human audit sample without any judge's verdict. `show` prints items,
+  `record` stores a reviewer's answers under `data/human_issue_match_annotations/audit/`, and `report` compares them
+  with the judges. Do not show a reviewer a judge's call on a sampled item before they have answered it: not the audit
+  page, not `judge_matches` in `audit_data.json`, not the `audit_sample` part of the third judge's `summary.json`.
+
 ## Common Development Tasks
 
 ### To evaluate new papers
@@ -556,6 +572,14 @@ To publish a change:
 2. Review the diff in `_book/` and run the evaluator-anonymity scan on new public pages.
 3. Commit `_book/` (and `_freeze/` where it changed) and push `working-paper`.
 4. Check the live pages on both hosts.
+5. Refresh the copy of the paper on the `-project` site (David asked on
+   2026-11-09 for the current analysis to be on both sites). It lives at
+   `/working-paper/` there and is taken from committed `HEAD:_book`. Run
+   `scripts/project_site/proj_pull.py`, then `proj_build.py` (refuses unless
+   every live page matches a known state), then
+   `proj_deploy.py "title"`, with the same `PROJ_SITE_DIR` for all three. This
+   standing request covers this sync only; other `-project` changes still need
+   David's OK.
 
 `netlify.toml` sets `publish = "_book"` with no build command. Hypothes.is
 annotations are enabled (`hypothesis: true`); older annotations are tagged
@@ -577,14 +601,6 @@ one, are in `HOSTING_PLAN.md`.
 4. Commits and pushes changes if any new evaluations are found
 
 This keeps the evaluation markdown corpus fresh for critique and metadata analyses.
-5. Refresh the copy of the paper on the `-project` site (David asked on
-   2026-11-09 for the current analysis to be on both sites). It lives at
-   `/working-paper/` there and is taken from committed `HEAD:_book`. Run
-   `scripts/project_site/proj_pull.py`, then `proj_build.py` (refuses unless
-   every live page matches a known state), then
-   `proj_deploy.py "title"`, with the same `PROJ_SITE_DIR` for all three. This
-   standing request covers this sync only; other `-project` changes still need
-   David's OK.
 
 ## Visual Design and Theming
 

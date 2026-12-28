@@ -434,6 +434,22 @@ The script produces detailed JSON with:
 - OpenAI API key in `key/openai_key.txt` with sufficient credits
 - Default model: `gpt-5.2-pro` (configurable via `--model` flag)
 
+### Issue comparison on 30 papers and its checks
+
+`results/critique_overlap_scaled_2026-11-10/` is the current issue comparison: 30 papers, issue lists taken from 61
+evaluations, two AI judges. `scripts/critique_overlap_pilot.py` and `scripts/critique_overlap_scale.py` made it. Three
+checks were added on 28 December 2026. Subagents of a Claude Code session or a person run them, so they make no API
+calls:
+
+- `scripts/critique_overlap_third_judge.py`: a third judge on the same blinded lists
+  (`results/critique_overlap_third_judge_2026-12-28/`).
+- `scripts/critique_overlap_list_check.py`: a second reading of 12 evaluations against the issue lists taken from them
+  (`results/critique_overlap_list_check_2026-12-28/`).
+- `scripts/match_audit_blind.py`: the 50-item human audit sample without any judge's verdict. `show` prints items,
+  `record` stores a reviewer's answers under `data/human_issue_match_annotations/audit/`, and `report` compares them
+  with the judges. Do not show a reviewer a judge's call on a sampled item before they have answered it: not the audit
+  page, not `judge_matches` in `audit_data.json`, not the `audit_sample` part of the third judge's `summary.json`.
+
 ## Common Development Tasks
 
 ### To evaluate new papers
