@@ -1,8 +1,12 @@
 name: Sync Unjournal evaluations
 
+# The weekly schedule is paused since December 2026. unjournaldata no longer has
+# code/harvest_pubpub_assets.py (removed on 10 September 2026, now in the private
+# unjournal-database repository), so every run stops at "Harvest PubPub exports".
+# When the job has a harvester again, start it by hand once, then restore:
+#   schedule:
+#     - cron: "0 6 * * 1"
 on:
-  schedule:
-    - cron: "0 6 * * 1"
   workflow_dispatch: {}
 
 permissions:
@@ -45,12 +49,14 @@ jobs:
 
       - name: Commit and push if changed
         run: |
-          if git status --porcelain | grep -q .; then
+          # Look only at the synced folder: the unjournaldata checkout is untracked,
+          # so "git status" always reports something.
+          git add data/unjournal_evaluations
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/unjournal_evaluations
             git commit -m "sync: update Unjournal evaluations from PubPub"
             git push
-          else
-            echo "No changes to commit."
           fi
