@@ -449,6 +449,8 @@ calls:
   `record` stores a reviewer's answers under `data/human_issue_match_annotations/audit/`, and `report` compares them
   with the judges. Do not show a reviewer a judge's call on a sampled item before they have answered it: not the audit
   page, not `judge_matches` in `audit_data.json`, not the `audit_sample` part of the third judge's `summary.json`.
+  Do not read an item for a reviewer either. If they ask about one, show them the texts and keep your own reading out
+  of it. An answer given after such help is marked `"assisted": true` in their file, and `report` lists it.
 
 ## Common Development Tasks
 

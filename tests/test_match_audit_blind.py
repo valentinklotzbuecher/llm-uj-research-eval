@@ -80,6 +80,21 @@ class Blind(unittest.TestCase):
                                                 "judge_does_not_propose": 0, "of_these_reviewer_sees_a_match": 0, "same_call": 1})
         self.assertEqual(r["judges"]["sonnet"]["same_call"], 3)
 
+    def test_an_answer_given_with_help_is_kept_and_listed(self):
+        pair = next(x for x in self.items if x["kind"] == "pair")["item"]
+        lst = next(x for x in self.items if x["kind"] == "list")["item"]
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "r.json"
+            review = b.record("VK", b.parse_answers(f"{lst}=none", self.items, self.ds), self.ds, path)
+            self.assertEqual(b.report(review, self.ds)["assisted_items"], [])
+            review["lists_without_match"][0] |= {"assisted": True, "note": "decided after an explanation"}
+            path.write_text(json.dumps(review))
+            # the mark survives when other items are recorded later
+            review = b.record("VK", b.parse_answers(f"{pair}=same", self.items, self.ds), self.ds, path)
+        r = b.report(review, self.ds)
+        self.assertEqual(r["assisted_items"], [lst])
+        self.assertEqual(r["unmatched_issues"], {"reviewed": 1, "reviewer_finds_a_match": 0})
+
     def test_the_file_is_read_by_the_audit_scoring(self):
         import match_audit as ma
         pair = next(x for x in self.items if x["kind"] == "pair")

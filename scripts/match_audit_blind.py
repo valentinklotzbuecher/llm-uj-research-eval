@@ -19,6 +19,12 @@ pair was returned by at least one judge at some score.
 Answers for `record`: "3=same 4=partial 5=different 6=unsure 7=none 8=c:partial",
 where 7 and 8 are list items and c is the letter of a model issue. `--reviewer` is a short
 label such as initials.
+
+The reviewer's call is their own only if nobody reads the item for them. An answer given
+after help, such as an assistant's summary of the passages behind an item, is marked by
+hand in the reviewer's file with `"assisted": true` and a `note`. `report` counts it like
+any other answer and lists its number under `assisted_items`, so that a result can be
+given with and without it.
 """
 from __future__ import annotations
 
@@ -180,9 +186,10 @@ def report(review: dict[str, Any], ds: dict[str, Any], threshold: int = 30) -> d
         judges[j] = {"pairs": len(decided), "judge_proposes": len(yes), "of_these_reviewer_agrees": len(yes & ok),
                      "judge_does_not_propose": len(decided) - len(yes), "of_these_reviewer_sees_a_match": len(ok - yes),
                      "same_call": len(yes & ok) + len(set(decided) - yes - ok)}
+    assisted = sorted({v["item"] for v in review["verdicts"] + review["lists_without_match"] if v.get("assisted")})
     return {"reviewer": review["reviewer"], "threshold": threshold, "pairs_by_stratum": strata,
             "unmatched_issues": {"reviewed": len(found | none), "reviewer_finds_a_match": len(found)},
-            "judges": judges}
+            "judges": judges, "assisted_items": assisted}
 
 
 def main() -> int:
