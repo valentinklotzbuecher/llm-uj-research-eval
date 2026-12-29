@@ -77,8 +77,8 @@ Cloud sessions should use the `llm-uj-research-eval` environment. Its setup scri
 
 `compare_issues_llm.py` replaces `results/key_issues_comparison_results.json` on every real run, even with `--paper`. Copy the existing results elsewhere first.
 
-Batch runs over all papers cost real money: confirm the scale with the user first. On `gpt-6.3-astra`, 43 papers cost about $0.80 each on average (`results/20261224_gpt-6.3-astra_*`).
-To finish the remaining papers of the 2026-12-24 Astra set, see `results/20261224_gpt-6.3-astra_modular_v2_remaining49/run_evaluation.py` (resumable, `--dry-run` lists what is missing).
+Batch runs over all papers cost real money: confirm the scale with the user first. On `gpt-6.3-astra`, all 60 papers cost about $48, or $0.80 each on average.
+The 2026-12-24 Astra set is complete: combined CSVs and the comparison script (`combine_and_compare.py`) are in `results/20261224_gpt-6.3-astra_modular_v2_60paper/`. For a resumable batch runner to adapt, see `run_evaluation.py` in the matching `_remaining49` directory.
 
 ## Building and Rendering
 
