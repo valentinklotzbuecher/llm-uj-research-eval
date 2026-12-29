@@ -1,15 +1,17 @@
 """File-digest deploy to the historical project site: replace only the files staged by
 proj_build.py, keep every other file hash from the current production deploy.
-The /working-paper/ copy is replaced as a whole (files no longer in the paper are dropped).
+Files under /working-paper/ are dropped: that copy of the paper is retired and redirected.
 
-Usage: python3 proj_deploy.py "deploy title"
+Usage: python3 proj_deploy.py "deploy title" [--draft]   (--draft makes a preview only)
 """
 import hashlib, json, os, pathlib, sys, time, urllib.parse, urllib.request
 
 SITE = "7c50da14-8f61-4212-8928-321519e33b0e"
 SCR = pathlib.Path(os.environ.get("PROJ_SITE_DIR", "/tmp/uj_project_site_build"))
 WP = "/working-paper/"
-title = sys.argv[1] if len(sys.argv) > 1 else "Project site update"
+draft = "--draft" in sys.argv
+args = [a for a in sys.argv[1:] if a != "--draft"]
+title = args[0] if args else "Project site update"
 mf = json.loads((SCR / "manifest.json").read_text())
 files = dict(mf["files"])
 cfg = json.loads(pathlib.Path.home().joinpath("Library/Preferences/netlify/config.json").read_text())
@@ -42,18 +44,19 @@ staged = SCR / "new"
 for p in sorted(staged.rglob("*")):
     if p.is_file():
         new["/" + p.relative_to(staged).as_posix()] = p.read_bytes()
-if any(k.startswith(WP) for k in new):
-    dropped = [k for k in files if k.startswith(WP) and k not in new]
-    for k in dropped:
-        del files[k]
-    print("dropped stale working-paper files:", len(dropped))
+dropped = [k for k in files if k.startswith(WP)]
+assert not dropped or "/_redirects" in new or "/_redirects" in files, "no redirect staged for the retired copy"
+for k in dropped:
+    del files[k]
+print("dropped retired working-paper files:", len(dropped))
 for k, b in new.items():
     files[k] = hashlib.sha1(b).hexdigest()
 print("replacing/adding", len(new), "files; total", len(files))
 
-dep = req(f"https://api.netlify.com/api/v1/sites/{SITE}/deploys", "POST",
-          json.dumps({"files": files, "title": title}).encode(), tok=tok)
+dep = req(f"https://api.netlify.com/api/v1/sites/{SITE}/deploys" + ("?draft=true" if draft else ""), "POST",
+          json.dumps({"files": files, "title": title, "draft": draft}).encode(), tok=tok)
 did = dep["id"]
+assert not draft or dep.get("context") == "deploy-preview", "asked for a preview, got a production deploy"
 required = set(dep.get("required", []))
 print("deploy", did, "required", len(required))
 done = set()
@@ -72,4 +75,4 @@ for _ in range(100):
     if d["state"] in ("ready", "error"):
         break
     time.sleep(3)
-print("state", d["state"], "url", d.get("ssl_url"))
+print("state", d["state"], "url", d.get("deploy_ssl_url") if draft else d.get("ssl_url"))

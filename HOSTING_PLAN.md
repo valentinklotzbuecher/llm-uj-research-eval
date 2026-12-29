@@ -1,6 +1,6 @@
 # Hosting and public signposting
 
-**Last updated:** 2026-07-23
+**Last updated:** 2026-12-29
 
 The project has separate public surfaces for the current paper, broader project context, and concordance evidence. Keep these roles explicit in navigation and prose.
 
@@ -169,6 +169,29 @@ Later on November 10 the critiques headline was rewritten to lead with the
 refreshed from that commit and the historical page's block moved to the same
 version (layer `nov10b`, same lead line). Deploy `6af36b9722ad9e83eebd4946`
 (115 files).
+
+## December 29 2026: one canonical project site
+
+The live site and an unpublished December 28 preview (`6b32edc5393bb82c5a024563`,
+edits from David's Hypothes.is comments) had diverged. With David's OK, item by
+item, the preview's edits were published and the second copy of the paper was
+retired. Deploy `6b3407d4f0ec97cb0d6e457d`, 38 files.
+
+- The seven pages have one line of links under the title. The homepage and
+  proposal keep their notices in one fold, and the homepage has the shorter
+  introduction. The text is in `scripts/project_site/canonical_layer.py`.
+- `/working-paper/*` redirects (301) to <https://llm-uj-research-eval.netlify.app/>
+  through `_redirects`. The 79 copied files are gone and there is no sync step.
+  This replaces the November 9 arrangement above.
+- The old notice said Opus 5.5 disputed three critiques; the paper says two. The
+  new notice leaves the count out.
+- The notes on three new arXiv papers were checked against their abstracts only.
+
+To change the site, edit `canonical_layer.py`, then run `proj_pull.py`,
+`proj_build.py` and `proj_deploy.py "title" --draft` with one `PROJ_SITE_DIR`.
+After David's OK, run `proj_deploy.py "title"` and copy the new live page hashes
+into `published_hashes.json`; the build refuses live pages it does not recognize.
+Older Netlify previews stay reachable but are superseded; do not build on them.
 
 ## URLs to preserve
 

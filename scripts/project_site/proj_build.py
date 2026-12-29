@@ -1,6 +1,5 @@
 """Rebuild the historical project site's edited HTML pages from git, check them against
-the live deploy manifest, apply the current edits, and stage a copy of the current
-working paper under /working-paper/.
+the live deploy manifest, and stage the canonical version.
 
 Layers, in order (each reproducible from git):
   1. 67a6cea:_book pages, plus the October and November notices on index/proposal.
@@ -11,14 +10,17 @@ Layers, in order (each reproducible from git):
      to the current version of that page).
   3b. Nov 9 2026 (later): results_critiques.html leads with the headline critique-overlap
      block from the working paper at commit f690d83.
-  4. /working-paper/: the committed working-paper _book/ at HEAD (canonical links
-     still point to llm-uj-research-eval.netlify.app).
+  4. Dec 29 2026: the single canonical version (canonical_layer.py). The /working-paper/
+     copy of the paper, kept here from Nov 9 to Dec 29, is retired; _redirects forwards
+     its URLs to llm-uj-research-eval.netlify.app.
 
 Usage: python3 proj_pull.py; python3 proj_build.py [--check-only]; python3 proj_deploy.py "title"
-  The build refuses unless every live page matches a known rebuilt state. Once the Nov 9
-  pages are live, rerunning it stages only the refreshed /working-paper/ copy.
+  The build refuses unless every live page matches a known rebuilt state. Publishing a new
+  version of the paper needs no change here.
 """
 import hashlib, json, os, pathlib, re, shutil, subprocess, sys
+
+import canonical_layer
 
 REPO = "/Users/yosemite/githubs/llm-uj-research-eval"
 SCR = pathlib.Path(os.environ.get("PROJ_SITE_DIR", "/tmp/uj_project_site_build"))
@@ -28,7 +30,6 @@ PAGES = ["index.html", "proposal.html", "methods.html", "references.html",
 OLD_ANALYSIS = {"methods.html", "results_ratings.html", "results_critiques.html",
                 "appendix_llm_traces.html"}
 WP_DIR = "working-paper"
-WP_SKIP = {"robots.txt", "sitemap.xml"}
 
 
 def show(rev, path):
@@ -197,14 +198,20 @@ INTERIM_BANNER = """<details class="uj-workspace-banner" style="background:#fff3
 interim = dict(nov5)
 interim["index.html"] = YELLOW_RE.sub(lambda _: INTERIM_BANNER, nov5["index.html"], count=1)
 
+# ---- layer 4 (Dec 29) ----
+dec29 = canonical_layer.apply(nov10b, OLD_ANALYSIS)
+
 # ---- check against live ----
-# Every page must match a known state (nov5, the interim deploy, nov9, or nov9b).
+# Every page must match a known state, or the last published version, whose hashes are
+# recorded in published_hashes.json so that canonical_layer.py can be edited freely.
+published = json.loads(pathlib.Path(__file__).with_name("published_hashes.json").read_text())
 ok = True
 for p in PAGES:
     live = manifest["/" + p]
     state = next((n for n, d in (("nov5", nov5), ("interim", interim), ("nov9", nov9),
-                                 ("nov9b", nov9b), ("nov10", nov10), ("nov10b", nov10b))
-                  if sha1(d[p]) == live), None)
+                                 ("nov9b", nov9b), ("nov10", nov10), ("nov10b", nov10b),
+                                 ("dec29", dec29))
+                  if sha1(d[p]) == live), "published" if published[p] == live else None)
     ok &= state is not None
     print(f"{p}: live matches rebuilt state = {state}")
 if not ok or "--check-only" in sys.argv:
@@ -214,29 +221,13 @@ if not ok or "--check-only" in sys.argv:
 out = SCR / "new"
 if out.exists():
     shutil.rmtree(out)
-for p, html in nov10b.items():
+for p, html in dec29.items():
     if sha1(html) != manifest["/" + p]:
         (out / p).parent.mkdir(parents=True, exist_ok=True)
         (out / p).write_text(html, encoding="utf-8")
         print(f"stage {p}")
 
-# ---- layer 4: working-paper copy from committed HEAD ----
-dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "_book"],
-                       capture_output=True, text=True, check=True).stdout.strip()
-if dirty:
-    print("WARNING: _book/ has uncommitted changes; copying the committed HEAD version")
-head = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
-                      capture_output=True, text=True, check=True).stdout.strip()
-files = subprocess.run(["git", "-C", REPO, "ls-tree", "-r", "--name-only", "HEAD", "_book"],
-                       capture_output=True, text=True, check=True).stdout.split("\n")
-n = 0
-for f in filter(None, files):
-    rel = f[len("_book/"):]
-    if rel in WP_SKIP:
-        continue
-    dest = out / WP_DIR / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(show("HEAD", f))
-    n += 1
-(SCR / "staged_from.txt").write_text(head)
-print(f"staged {n} working-paper files from {head}")
+# ---- the /working-paper/ copy is retired: old links forward to the main paper ----
+(out / "_redirects").parent.mkdir(parents=True, exist_ok=True)
+(out / "_redirects").write_text(canonical_layer.REDIRECTS)
+print("stage _redirects")
