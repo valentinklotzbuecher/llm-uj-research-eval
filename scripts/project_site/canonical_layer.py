@@ -8,6 +8,8 @@ Bold lead-ins on the homepage are removed at David's request (Hypothes.is, Dec 2
 """
 import re
 
+import peer_review_section
+
 PAPER = "https://llm-uj-research-eval.netlify.app/"
 CONCORDANCE = "https://llm-uj-concordance-judgments.netlify.app/"
 REDIRECTS = f"/working-paper/* {PAPER}:splat 301!\n/working-paper {PAPER} 301!\n"
@@ -56,7 +58,6 @@ INTRO = f"""<p>How well can AI predict how human reviewers will rate a paper? Wh
 DATASET = f"""The dataset includes <span title="The project folder contains 60 PDFs. GPT-5 Pro rated 60 papers.">60 papers</span>. The main ratings analysis compares GPT-5 Pro with human reviewers on <span title="Of 57 papers with usable published human ratings, 55 also have GPT-5 Pro ratings. Checked December 28, 2026.">55 matched papers</span> as of December 28, 2026.{footnote_ref(5)} The primary ratings comparison uses <span title="These papers have at least two human reviewers, allowing a comparison with agreement between reviewers.">48 of the 55 matched papers</span>. For each paper, the model generates:"""
 
 NEW_STUDIES = """<p><a href="https://arxiv.org/abs/2612.12909">FrontierEcon</a> asks agents to conduct empirical studies using research briefs and data from economics papers. Some agents identified problems with causal interpretation yet still reported the estimates as causal. This suggests a test for reviewers: do they notice when a paper’s conclusions go beyond its own diagnostics?</p>
-<p><a href="https://arxiv.org/abs/2606.19749">Benchmarking Agentic Review Systems</a> compares review workflows with a single-prompt baseline and tests whether they find deliberately introduced errors. This offers a way to assess whether a more elaborate review process helps, beyond predicting human ratings.</p>
 """
 
 FOOTNOTES = {
@@ -155,6 +156,7 @@ def homepage(main):
     marker = '<p><span class="citation" data-cites="Luo2025">'
     main = main.replace(marker, NEW_STUDIES + marker, 1)
     assert NEW_STUDIES in main
+    main = peer_review_section.rewrite(main)
     for n, text in FOOTNOTES.items():
         main = once_re(main, rf'(?<=<li id="fn{n}"><p>).*?(?=<a href="#fnref{n}")', text)
     main = re.sub(r"(<(?:li|p)>)<strong>([^<]+)</strong>", r"\1\2", main)
@@ -169,6 +171,10 @@ def apply(pages, old_analysis):
         if page == "index.html":
             main = homepage(main)
         html = main + "</main>" + tail
+        if page in ("index.html", "references.html"):
+            html = peer_review_section.fix_reference(html)
+        if page == "index.html":  # table of contents, to match the renamed heading
+            html = once(html, ">AI practical research applications</a>", ">AI in research and peer review</a>")
         # The paper copy is retired: point straight at the paper.
         html = html.replace('href="working-paper/index.html', f'href="{PAPER}')
         html = html.replace('href="working-paper/', f'href="{PAPER}')

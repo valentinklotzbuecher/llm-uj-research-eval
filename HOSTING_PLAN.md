@@ -187,6 +187,12 @@ retired. Deploy `6b3407d4f0ec97cb0d6e457d`, 38 files.
   new notice leaves the count out.
 - The notes on three new arXiv papers were checked against their abstracts only.
 
+Update, December 30 2026 (David's OK after a preview): the homepage section "AI peer
+review, error detection, and research evaluation" was rewritten with 2026 studies; its
+text is in `scripts/project_site/peer_review_section.py`. The 83-paper benchmark is now
+cited as SPOT, not FLAWS. A sentence-by-sentence comparison with both December 28
+previews and the earlier live site found nothing left to merge.
+
 To change the site, edit `canonical_layer.py`, then run `proj_pull.py`,
 `proj_build.py` and `proj_deploy.py "title" --draft` with one `PROJ_SITE_DIR`.
 After David's OK, run `proj_deploy.py "title"` and copy the new live page hashes
