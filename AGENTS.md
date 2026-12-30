@@ -476,8 +476,8 @@ runner from start to end against a local stand-in for the APIs, at no cost.
 
 **GPT-6.2 Sol in Pro mode:** `python scripts/run_sol_pro.py` shows what is left and its price and sends
 nothing; `--all --limit USD` sends the papers at normal speed. Its run,
-`results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`, is "GPT-6.2 Sol Pro" in the paper. It has 56 of the 60
-papers: the credit ran out before the four with the most input tokens. The script stops by itself if papers are read
+`results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`, is "GPT-6.2 Sol Pro" in the paper. It has all 60
+papers; the four longest were added on 29 December 2026. The script stops by itself if papers are read
 only once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
 `results/20261227_gpt-6.2-sol-pro_modular_v2/` say "pro", but 59 of the 60 count as ordinary GPT-6.2 Sol (see
 the README there). So do not combine Pro mode with a completion window, and compare `usage.input_tokens` with

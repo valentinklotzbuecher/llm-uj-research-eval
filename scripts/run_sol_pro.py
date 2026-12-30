@@ -6,7 +6,7 @@ papers are sent like that one. The script starts with three short papers and sho
 sends no more if one of these three was read only once, or later three papers in a row.
 
 Prompt, answer format, PDFs and effort (high) are those of the runs with the other models. The API key is read from
-key/openai_key.txt (git-ignored).
+key/openai_key.txt (git-ignored), or from OPENAI_API_KEY if that file is missing.
 
     python scripts/run_sol_pro.py                     show what is done, what is left and its price; sends nothing
     python scripts/run_sol_pro.py --all --limit 45    send the papers; the whole run may cost up to $45
@@ -378,15 +378,16 @@ def main():
     if args.limit is None:
         sys.exit("Please add a limit.\n" + next_step())
 
-    if not KEY_FILE.exists():
-        sys.exit(f"Save the API key in {KEY_FILE} first.")
+    key = KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else os.getenv("OPENAI_API_KEY", "").strip()
+    if not key:
+        sys.exit(f"Save the API key in {KEY_FILE} or set OPENAI_API_KEY first.")
     try:
         import openai
-        client = openai.OpenAI(api_key=KEY_FILE.read_text(encoding="utf-8").strip(), max_retries=5)
+        client = openai.OpenAI(api_key=key, max_retries=5)
         client.responses.with_raw_response
     except (ImportError, AttributeError):
         sys.exit("Please run first: pip install -U openai")
-    print(f"Using the key in {KEY_FILE} that ends in {client.api_key[-4:]}", flush=True)
+    print(f"Using the key in {KEY_FILE} that ends in {key[-4:]}" if KEY_FILE.exists() else "Using OPENAI_API_KEY", flush=True)
 
     prompt, _ = load_methods()
     for file in pathlib.Path("results").glob(f"{ASTRA}/system_prompt.txt"):
