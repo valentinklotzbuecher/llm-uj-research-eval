@@ -81,6 +81,12 @@ the last selected snapshot and comparison in the queue with an explicit
 `after_refresh_failed_using_cached_snapshot` warning. Cached reuse preserves
 review work but does not count as a successful current-endpoint check.
 
+Some publishers always block the download. Papers listed in
+`data/paper_response_known_failures.json` are reported as warnings by the weekly
+runner. If any other paper fails, the runner still builds the screen and then
+exits 2, so the job shows as an error. Its summary also names listed papers that
+no longer fail; remove those entries.
+
 When a DOI or arXiv endpoint is known to be stale, a reviewed public endpoint
 override can be recorded in the same validation registry. The override requires
 an HTTPS URL, evidence explaining why it is the correct version, and a check

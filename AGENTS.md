@@ -33,7 +33,7 @@ Both working-paper hosts serve the same committed `_book/` from the
 |------|-----|--------|------|
 | Netlify (canonical) | https://llm-uj-research-eval.netlify.app | `working-paper` `_book/` | Current working paper |
 | GitHub Pages | https://valentinklotzbuecher.github.io/llm-uj-research-eval/ | `working-paper` `_book/` via Actions | Same paper; canonical links point to Netlify |
-| Netlify `-project` | https://llm-uj-research-eval-project.netlify.app | Manual deploy, no linked repo | Historical project workspace and grant proposal, plus a copy of the current paper at `/working-paper/` (deployment step 5) |
+| Netlify `-project` | https://llm-uj-research-eval-project.netlify.app | Manual deploy, no linked repo | Historical project workspace and grant proposal; `/working-paper/` redirects to the canonical paper |
 
 `main` is no longer served by either working-paper host and is far behind;
 do not deploy from it. The `-project` site changes only through a deliberate
@@ -503,8 +503,8 @@ runner from start to end against a local stand-in for the APIs, at no cost.
 
 **GPT-6.2 Sol in Pro mode:** `python scripts/run_sol_pro.py` shows what is left and its price and sends
 nothing; `--all --limit USD` sends the papers at normal speed. Its run,
-`results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`, is "GPT-6.2 Sol Pro" in the paper. It has 56 of the 60
-papers: the credit ran out before the four with the most input tokens. The script stops by itself if papers are read
+`results/20261228_gpt-6.2-sol-pro-direct_modular_v2/`, is "GPT-6.2 Sol Pro" in the paper. It has all 60
+papers; the four longest were added on 29 December 2026. The script stops by itself if papers are read
 only once, as in ordinary mode. That happened on 27 December 2026 with the cheaper 8-hour window: the answers in
 `results/20261227_gpt-6.2-sol-pro_modular_v2/` say "pro", but 59 of the 60 count as ordinary GPT-6.2 Sol (see
 the README there). So do not combine Pro mode with a completion window, and compare `usage.input_tokens` with
@@ -584,14 +584,12 @@ To publish a change:
 2. Review the diff in `_book/` and run the evaluator-anonymity scan on new public pages.
 3. Commit `_book/` (and `_freeze/` where it changed) and push `working-paper`.
 4. Check the live pages on both hosts.
-5. Refresh the copy of the paper on the `-project` site (David asked on
-   2026-11-09 for the current analysis to be on both sites). It lives at
-   `/working-paper/` there and is taken from committed `HEAD:_book`. Run
-   `scripts/project_site/proj_pull.py`, then `proj_build.py` (refuses unless
-   every live page matches a known state), then
-   `proj_deploy.py "title"`, with the same `PROJ_SITE_DIR` for all three. This
-   standing request covers this sync only; other `-project` changes still need
-   David's OK.
+
+The `-project` site needs no step here. David chose one canonical version on
+2026-12-29: its copy of the paper is retired and `/working-paper/*` redirects to
+the main paper. Do not recreate the copy. The site's text lives in
+`scripts/project_site/canonical_layer.py`; build on that and the live site, not
+on an old Netlify preview, and get David's OK before publishing changes to it.
 
 `netlify.toml` sets `publish = "_book"` with no build command. Hypothes.is
 annotations are enabled (`hypothesis: true`); older annotations are tagged
