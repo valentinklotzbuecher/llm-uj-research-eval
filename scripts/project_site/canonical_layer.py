@@ -67,6 +67,11 @@ FOOTNOTES = {
 }
 
 
+# Requested by David in a Hypothes.is comment (Dec 29) on the sentence that ends with this text.
+REVIEW_SOURCES = "including NLPEER, SubstanReview, and the Swiss National Science Foundation."
+FEEDBACK_STUDY = f"""<a href="https://gking.harvard.edu/files/peerless.pdf">King and Worthington (2026)</a> use a source closer to ours: 134 paid human reviews of 124 papers submitted to rapidPeer. That service began at Harvard, later expanded to several other institutions, and gives faculty feedback on drafts before they submit to a journal. Its reviewers are asked mainly for suggestions to help authors revise. The Unjournal also asks for percentile ratings and predictions. See our <a href="{PAPER}peerless_context.html">notes on the study</a>. """
+
+
 def links_line(page, old_analysis):
     if page in old_analysis:
         links = [f'<a href="{PAPER}{page}">Current version</a>']
@@ -121,6 +126,16 @@ def renumber_footnotes(main):
     return re.sub(r'(id="fnref(\d+)" role="doc-noteref"><sup>)\d+(</sup>)', r"\1\2\3", main)
 
 
+def add_footnote(main, after, text):
+    """Add a footnote after a passage; renumber_footnotes() then puts it in order."""
+    n = max(int(i) for i in re.findall(r'<li id="fn(\d+)">', main)) + 1
+    main = once(main, after, after + footnote_ref(n))
+    last = re.findall(r'<li id="fn\d+">.*?</li>\n?', main, re.S)[-1]
+    item = (f'<li id="fn{n}"><p>{text}<a href="#fnref{n}" class="footnote-back" '
+            'role="doc-backlink">↩︎</a></p></li>\n')
+    return once(main, last, last.rstrip("\n") + "\n" + item)
+
+
 def homepage(main):
     # Three callout boxes become one fold.
     start = main.index('<div class="callout-warning callout', main.index("<h1>Introduction</h1>"))
@@ -160,6 +175,7 @@ def homepage(main):
     for n, text in FOOTNOTES.items():
         main = once_re(main, rf'(?<=<li id="fn{n}"><p>).*?(?=<a href="#fnref{n}")', text)
     main = re.sub(r"(<(?:li|p)>)<strong>([^<]+)</strong>", r"\1\2", main)
+    main = add_footnote(main, REVIEW_SOURCES, FEEDBACK_STUDY)
     return renumber_footnotes(main)
 
 
