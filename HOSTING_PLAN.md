@@ -197,7 +197,7 @@ To change the site, edit `canonical_layer.py`, then run `proj_pull.py`,
 `proj_build.py` and `proj_deploy.py "title" --draft` with one `PROJ_SITE_DIR`.
 After David's OK, run `proj_deploy.py "title"` and copy the new live page hashes
 into `published_hashes.json`; the build refuses live pages it does not recognize.
-Older Netlify previews stay reachable but are superseded; do not build on them.
+The ten December previews were deleted from Netlify on December 31 2026, after a local copy was saved.
 
 ## URLs to preserve
 
