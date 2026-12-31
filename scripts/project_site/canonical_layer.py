@@ -43,14 +43,14 @@ MISSES = f"""<details id="persistent-misses-update" class="uj-notice">
 </details>"""
 
 ARCHIVE = f"""<details id="project-workspace-notice" class="uj-notice">
-<summary>About this project archive</summary>
-<p>This archive preserves the grant proposal and earlier analyses. For current results, cite the <a href="{PAPER}">working paper</a>.</p>
+<summary>Original grant plans and earlier analyses</summary>
+<p>The <a href="proposal.html">original proposal</a> describes possible experiments, including model tuning. These plans predate the current analysis. For current results, cite the <a href="{PAPER}">working paper</a>.</p>
 </details>"""
 
 CRITIQUE_FOLD = f"""<details><summary>How often did the model raise the same concerns as reviewers?</summary><p>In the original comparison, GPT-5.2 Pro judged how often its own reviews raised the concerns that human reviewers had identified. The <a href="{PAPER}results_critiques.html">revised comparison</a> uses blinded judges and distinguishes agreement on the reason for a criticism from criticism of the same result for different reasons.</p><p><a href="{CONCORDANCE}">Issue mappings</a></p></details>
 """
 
-INTRO = f"""<p>How well can AI predict how human reviewers will rate a paper? Where do models and people disagree about what makes research valuable? Which problems does each tend to miss, and which review methods help catch them?</p>
+INTRO = f"""<p>Which critiques does an AI review identify independently? How accurately can it predict human ratings, and which suggestions help reviewers? Where do models and people disagree about what makes research valuable? See the <a href="{PAPER}results_ratings.html">current sample and comparisons</a> and the <a href="{PAPER}methods.html">methods</a>.</p>
 <p>We compare AI reviews of economics and social science papers with paid expert reviews commissioned by The Unjournal. The reviewers and models assess the same criteria, including evidence, methods, clarity and relevance to global priorities. We also compare the concerns raised in their written reports.{footnote_ref(3)}</p>
 <p>Could AI help reviewers spend more time on the hardest questions?{footnote_ref(1)} We start with a single prompt per paper and use that baseline to assess more involved approaches, including <a href="https://arxiv.org/abs/2406.12708" title="AgentReview simulates interactions among reviewers. Wei et al. study shared scoring errors in model panels.">agent-based tools</a>.{footnote_ref(4)}</p>
 <details><summary>Why study AI review?</summary>"""
