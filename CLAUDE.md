@@ -447,9 +447,18 @@ calls:
 - `scripts/match_audit_blind.py`: the 50-item human audit sample without any judge's verdict. `show` prints items,
   `record` stores a reviewer's answers under `data/human_issue_match_annotations/audit/`, and `report` compares them
   with the judges. Do not show a reviewer a judge's call on a sampled item before they have answered it: not the audit
-  page, not `judge_matches` in `audit_data.json`, not the `audit_sample` part of the third judge's `summary.json`.
-  Do not read an item for a reviewer either. If they ask about one, show them the texts and keep your own reading out
-  of it. An answer given after such help is marked `"assisted": true` in their file, and `report` lists it.
+  page's other tabs, not `judge_matches` in `audit_data.json`, not the `audit_sample` part of the third judge's
+  `summary.json`, not `items.md` of the human audit. Do not read an item for a reviewer either. If they ask about one,
+  show them the texts and keep your own reading out of it. An answer given after such help is marked
+  `"assisted": true` in their file, and `report` lists it.
+
+The audit page has a blind review with the same items, order and file format (`annotation/ui/blind.js` in
+`unjournal_tools_interfaces`). Its download goes into `data/human_issue_match_annotations/audit/` as
+`audit_blind_<initials>.json`. That folder holds one file per reviewer, because `match_audit.py score` counts every
+file there as a reviewer. A reviewer with answers from two places gets one file from `match_audit_blind.py merge`,
+and the files it was made from stay in `sittings/`. Valentin's 50 answers are `audit_blind_vk.json`.
+`results/critique_overlap_human_audit_2026-12-31/` has the comparison with the three judges, written by
+`match_audit_blind.py summary`. It rests on one reviewer: say so wherever a number from it is used.
 
 ## Common Development Tasks
 

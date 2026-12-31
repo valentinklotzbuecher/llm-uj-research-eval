@@ -1,6 +1,7 @@
 # Draft: title, abstract and introduction for a descriptive paper
 
-28 December 2026. **AI-written draft** (Claude Code, at Valentin Klotzbücher's request), for Valentin and David to edit.
+28 December 2026, with the result of the human check added on 31 December. **AI-written draft** (Claude Code, at
+Valentin Klotzbücher's request), for Valentin and David to edit.
 Nothing in the published paper has changed: this file is a proposal, and `index.qmd` and `_quarto.yml` are as they were.
 The frame is not agreed between the authors yet.
 
@@ -128,8 +129,13 @@ three automated judges decides what counts as the same issue. A second evaluator
 issues. The judges disagree on the level and agree on the comparison: each puts the model's share at 1.6 to 1.7 times
 the second evaluator's. A placebo that pairs the evaluations of one paper with the model's report on another gives 1% to
 2%. The judges are language models, and two of the three come from the developer of the model that wrote the reports.
-A check of a sample of matches by the authors is under way *(to be updated with its result)*. Whether the issues that
-only the model raises are right, and whether the issues that only an evaluator raises matter more, is not assessed here.
+One of the authors therefore read a sample of 40 pairs and 10 unmatched issues without seeing the judges' calls. That
+reading accepts most of what each judge proposes (22 of 27, 13 of 14 and 15 of 16 sampled matches). It also accepts
+many pairs that a judge calls related but distinct or leaves out. It implies that the report raises about two thirds
+of an evaluator's issues at least in part (52% to 77%), and about a quarter if only matches without reservation count.
+The sample has no pairs of two evaluators' issues, so the check speaks to the level and not to the comparison with a
+second evaluator. Whether the issues that only the model raises are right, and whether the issues that only an
+evaluator raises matter more, is not assessed here.
 
 These results describe how model evaluations differ from expert evaluations on papers that both could know. The papers,
 and all but one of the evaluation packages, were public before the four later models were trained. Asked what they
@@ -177,6 +183,7 @@ Not done; listed so that the size of the change is clear.
 | Models with the evaluators' mean 0.48 to 0.57 | Appendix A, Table A.3 |
 | Title alone 0.35 to 0.47, with the PDF 0.51 to 0.57 | Appendix A, text under the memory table |
 | Issues: 35%, 45% or 61%; 22%, 28% or 36%; placebo 1% to 2% | `results/critique_overlap_scaled_2026-11-10/summary.md` for the first and the third value, `results/critique_overlap_third_judge_2026-12-28/summary.md` for the second |
+| One author's reading: 22 of 27, 13 of 14 and 15 of 16 matches accepted; about two thirds (52% to 77%); about a quarter | `results/critique_overlap_human_audit_2026-12-31/README.md`: the judges' label rule; the two shares are a rough extrapolation from the sample (63.5% to 66.2% and 25.1% to 27.7%, with the outer ends of their intervals) |
 | All but one evaluation package public before the later models' cutoffs | Appendix A, "Exposure to the human ratings" |
 | At most 3 of 58 evaluations recalled; Claude models know 56 and 57 of 58 papers | `results/20261227_memory_test/summary.txt` |
 | 9 of 47 journal outcomes known | Results, journal-tier section |
@@ -203,5 +210,12 @@ them, so they are AI checks:
   partly and 5 are not concerns of the evaluator. 14 repeat another listed issue. The reader found 9 concerns that the
   lists do not have, 2 of them major. The lists are a fair basis for the comparison.
 
-Still to come is the check by a person: the 50 sampled matches, read without the judges' verdicts
-(`scripts/match_audit_blind.py`).
+The check by a person followed on 28 and 31 December (`results/critique_overlap_human_audit_2026-12-31/`):
+
+- **One author's reading of the 50 sampled items without the judges' calls.** Of the 40 pairs, 12 are the same concern
+  to the reviewer, 19 partly and 9 are different. Under the judges' label rule the reviewer accepts 22 of the GPT
+  judge's 27 sampled matches, 13 of the Claude judge's 14 and 15 of the third judge's 16. The reviewer also accepts 9
+  of 13, 18 of 26 and 16 of 24 pairs that these judges do not propose, mostly as partial. For 2 of the 10 evaluator
+  issues that no judge had paired, the reviewer finds a model issue that partly raises it. So the judges' matches are
+  seldom spurious, and where partial ends is the open line: the reviewer draws it lower than every judge. A second
+  reviewer's answers are not stored yet.
