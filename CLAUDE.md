@@ -583,14 +583,6 @@ To publish a change:
 2. Review the diff in `_book/` and run the evaluator-anonymity scan on new public pages.
 3. Commit `_book/` (and `_freeze/` where it changed) and push `working-paper`.
 4. Check the live pages on both hosts.
-5. Refresh the copy of the paper on the `-project` site (David asked on
-   2026-11-09 for the current analysis to be on both sites). It lives at
-   `/working-paper/` there and is taken from committed `HEAD:_book`. Run
-   `scripts/project_site/proj_pull.py`, then `proj_build.py` (refuses unless
-   every live page matches a known state), then
-   `proj_deploy.py "title"`, with the same `PROJ_SITE_DIR` for all three. This
-   standing request covers this sync only; other `-project` changes still need
-   David's OK.
 
 The `-project` site needs no step here. David chose one canonical version on
 2026-12-29: its copy of the paper is retired and `/working-paper/*` redirects to
