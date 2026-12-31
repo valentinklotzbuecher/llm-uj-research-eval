@@ -2,6 +2,8 @@
 
 28 December 2026, with the result of the human check added on 31 December. **AI-written draft** (Claude Code, at
 Valentin Klotzbücher's request), for Valentin and David to edit.
+The numbers from Appendix A are those of 31 December, after GPT-6.2 Sol Pro had rated all 60 papers: the five models now
+share 54 papers with evaluations, where they shared 50 on 28 December.
 Nothing in the published paper has changed: this file is a proposal, and `index.qmd` and `_quarto.yml` are as they were.
 The frame is not agreed between the authors yet.
 
@@ -42,7 +44,7 @@ developers with the evaluators on 55 papers with published evaluations. Three pa
 the ratings depends on the model: with the same prompt, one model rates the papers 6 percentile points above the
 evaluators on average, and four later models 6 to 13 points below. The later models are stricter than the evaluators on
 claims, methods, communication and open science, and close to them on a paper's contribution and relevance. Second, the
-models order the papers much alike (rank correlations of 0.78 to 0.96), far more than two evaluators do (0.34). Measured
+models order the papers much alike (rank correlations of 0.77 to 0.97), far more than two evaluators do (0.34). Measured
 against an evaluator, a model's order and a second evaluator's order cannot be told apart in this sample; the comparison
 is imprecise, and the models reach much of their agreement from a paper's title alone. Third, a model's critique raises
 more of an evaluator's concerns than a second evaluator's critique does, according to three automated judges. The papers
@@ -103,25 +105,25 @@ new biases. Their incremental value requires comparison on held-out papers.
 We ran ten models on up to 60 economics and social-science working papers, 55 of which have published evaluations. The
 main text follows five of them. GPT-5 Pro was run in January 2026 and has since been shut down by OpenAI. GPT-6.3 Astra,
 GPT-6.2 Sol in Pro mode, Claude Opus 5.6 and Claude Fable 5.2 were run in December 2026 with the same prompt and schema.
-Fifty papers have ratings from evaluators and from all five models. [Appendix A](results_ratings.qmd) reports the other
+Fifty-four papers have ratings from evaluators and from all five models. [Appendix A](results_ratings.qmd) reports the other
 five models.
 
 Three patterns stand out. First, the level of the ratings depends on the model. With the same prompt, GPT-5 Pro rates
 the papers 6 percentile points above the evaluators' mean on average, and the four later models rate them 6 to 13 points
 below it. The later models are stricter than the evaluators on how a paper is executed and presented: on claims,
-methods, communication and open science their mean ratings are 7 to 25 points lower. On what a paper contributes they
+methods, communication and open science their mean ratings are 7 to 24 points lower. On what a paper contributes they
 are close to the evaluators, within about 5 points on advancing knowledge and on global relevance. GPT-5 Pro compresses
 its ratings toward the middle of the scale; the later models do not. A rating of 70 thus has no fixed meaning across
 models, or between a model and an evaluator, until it has been calibrated.
 
-Second, the models order the papers much alike. Rank correlations between any two of the five models are 0.78 to 0.96;
+Second, the models order the papers much alike. Rank correlations between any two of the five models are 0.77 to 0.97;
 between two evaluators of the same paper the correlation is 0.34 (95% CI 0.06 to 0.57). Each model's correlation with
-the evaluators' mean is 0.48 to 0.57. Adjusted to a single evaluator as the target, which is the fair comparison with a
+the evaluators' mean is 0.53 to 0.60. Adjusted to a single evaluator as the target, which is the fair comparison with a
 second evaluator, the estimate for GPT-5 Pro is 0.49, and the interval for its difference from the human pair is wide
 and includes zero (−0.10 to 0.37). We therefore cannot say whether a model orders papers more or less like an evaluator
 than a second evaluator does. Nor can we say how much of the agreement comes from reading the paper: asked for a rating
-from the title alone, the four later models already reach rank correlations of 0.35 to 0.47 with the evaluators' mean,
-against 0.51 to 0.57 with the PDF.
+from the title alone, the four later models already reach rank correlations of 0.34 to 0.51 with the evaluators' mean,
+against 0.53 to 0.60 with the PDF.
 
 Third, a model's critique overlaps with an evaluator's critique more than a second evaluator's does. On 30 papers, a
 one-shot report by Claude Opus 5.5 raised 35%, 45% or 61% of an individual evaluator's issues, depending on which of
@@ -138,7 +140,7 @@ second evaluator. Whether the issues that only the model raises are right, and w
 evaluator raises matter more, is not assessed here.
 
 These results describe how model evaluations differ from expert evaluations on papers that both could know. The papers,
-and all but one of the evaluation packages, were public before the four later models were trained. Asked what they
+and all but two of the evaluation packages, were public before the four later models were trained. Asked what they
 remember, the models rarely claim to recall an evaluation, at most 3 of 58, but the two Claude models say that they know
 almost all of the papers. Each model rated each paper once, so variation between runs is not measured. The papers are
 those that The Unjournal chose to evaluate, not a random draw from the literature.
@@ -156,7 +158,7 @@ both sides so far.
 Not done; listed so that the size of the change is clear.
 
 - **`_quarto.yml`:** title, abstract and the one-line description.
-- **`results.qmd`:** the main table and figures show the five models on the 50 common papers, with the difference from the
+- **`results.qmd`:** the main table and figures show the five models on the 54 common papers, with the difference from the
   evaluators by criterion first. The comparison against a single evaluator replaces the comparison of the mean absolute
   error (8.6 against 12.2 points), which uses different targets: rating every paper 75 comes as close to an evaluator as a
   second evaluator does (12.3 against 12.0 points). The 12-paper issue comparison leaves the main text.
@@ -175,21 +177,23 @@ Not done; listed so that the size of the change is clear.
 
 | Statement | Source |
 |---|---|
-| 60 papers, 55 with evaluations, 50 rated by all five models | Appendix A, Table A.3 and its text |
-| GPT-5 Pro 6 points above the evaluators' mean, later models 6 to 13 below | Appendix A, Table A.3 ("Bias": +6.4; −5.7, −9.6, −10.5, −12.5) |
-| 7 to 25 points lower on four criteria, within about 5 on two | Appendix A, text under Table A.3 |
-| Rank correlations between models 0.78 to 0.96 | Appendix A, text above Table A.3 |
+| 60 papers, 55 with evaluations, 54 rated by all five models | Appendix A, Table A.3 and its text |
+| GPT-5 Pro 6 points above the evaluators' mean, later models 6 to 13 below | Appendix A, Table A.3 ("Bias": +6.1; −5.7, −9.5, −10.7, −12.8) |
+| 7 to 24 points lower on four criteria, within about 5 on two | Appendix A, text under Table A.3 |
+| Rank correlations between models 0.77 to 0.97 | Appendix A, text above Table A.3 |
 | Two evaluators 0.34 (0.06 to 0.57); GPT-5 Pro 0.49 adjusted, difference −0.10 to 0.37 | Results, main agreement table and its text |
-| Models with the evaluators' mean 0.48 to 0.57 | Appendix A, Table A.3 |
-| Title alone 0.35 to 0.47, with the PDF 0.51 to 0.57 | Appendix A, text under the memory table |
+| Models with the evaluators' mean 0.53 to 0.60 | Appendix A, Table A.3 |
+| Title alone 0.34 to 0.51, with the PDF 0.53 to 0.60 | Appendix A, text under the memory table |
 | Issues: 35%, 45% or 61%; 22%, 28% or 36%; placebo 1% to 2% | `results/critique_overlap_scaled_2026-11-10/summary.md` for the first and the third value, `results/critique_overlap_third_judge_2026-12-28/summary.md` for the second |
 | One author's reading: 22 of 27, 13 of 14 and 15 of 16 matches accepted; about two thirds (52% to 77%); about a quarter | `results/critique_overlap_human_audit_2026-12-31/README.md`: the judges' label rule; the two shares are a rough extrapolation from the sample (63.5% to 66.2% and 25.1% to 27.7%, with the outer ends of their intervals) |
-| All but one evaluation package public before the later models' cutoffs | Appendix A, "Exposure to the human ratings" |
+| All but two evaluation packages public before the later models' cutoffs | Appendix A, "Exposure to the human ratings" |
 | At most 3 of 58 evaluations recalled; Claude models know 56 and 57 of 58 papers | `results/20261227_memory_test/summary.txt` |
 | 9 of 47 journal outcomes known | Results, journal-tier section |
 | Evaluations written between 2023 and early 2026 | New on 28 December: first evaluation published between March 2023 and October 2025 for the 45 papers with a date in `data/critique_eligibility_manifest.csv`; ratings entered until January 2026 |
 
-New checks of 28 December, computed once with ad-hoc code and not yet in the paper. They would become chunks of Appendix A:
+New checks of 28 December, computed once with ad-hoc code and not yet in the paper. They would become chunks of Appendix A.
+They have not been run again since GPT-6.2 Sol Pro got its last four papers on 29 December, and the second one includes
+that model:
 
 - GPT-5 Pro agrees with the evaluators' mean on papers whose first evaluation was published after its training cutoff
   (rank correlation 0.58, 21 papers) as much as on the earlier ones (0.53, 24 papers). The intervals are wide.
