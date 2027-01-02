@@ -199,6 +199,10 @@ After David's OK, run `proj_deploy.py "title"` and copy the new live page hashes
 into `published_hashes.json`; the build refuses live pages it does not recognize.
 The ten December previews were deleted from Netlify on December 31 2026, after a local copy was saved.
 
+## January 1 2027
+
+Published the January research note on author information and assisted peer review after David approved the preview. Netlify deploy `6b3859b478ce8f23e912f446` matched the approved homepage. All other file hashes matched the previous deploy. The working-paper redirect returned HTTP 301 to the canonical paper.
+
 ## URLs to preserve
 
 These have been shared externally and must remain accessible:
