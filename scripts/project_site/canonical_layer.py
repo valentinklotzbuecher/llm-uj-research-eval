@@ -33,6 +33,12 @@ def footnote_ref(n):
             f'<sup>{n}</sup></a>')
 
 
+JANUARY_UPDATE = """<details id="ai-research-2027-01"><summary>AI research update · January 1, 2027</summary>
+<p>Two studies from 2026 suggest ways to test our approach.</p>
+<p><a href="https://link.springer.com/article/10.1007/s44163-026-02268-y">An experiment on author information</a> held manuscripts fixed and varied the profiles attached to them. More prestigious affiliations and stronger publication records raised acceptance ratings on average. The <a href="https://llm-uj-research-eval.netlify.app/methods.html">Unjournal prompt</a> asks models to ignore these cues. Would the ratings change if we removed the cues from the PDFs?</p>
+<p>In an <a href="https://arxiv.org/abs/2612.25241">initial test of Review Copilot</a>, reviewers could edit or reject AI suggestions and decide on scores themselves. The authors report more actionable feedback with better evidence. This test leaves open whether the same approach would help reviewers of economics papers.</p>
+<p><small>AI-written research note, drafted by Codex.</small></p></details>"""
+
 AI_UPDATE = """<details><summary>AI research update · December 28, 2026</summary><p><a href="https://arxiv.org/abs/2612.05742">Wei and coauthors</a> find that model reviewers often share scoring errors, even across model families. Their study covers machine learning conferences. For this project, it raises a question about social science papers: how many additional concerns does a second model catch?</p></details>"""
 
 PAPER_UPDATE = f"""<p>December 2026. The <a href="{PAPER}results_ratings.html">ratings appendix</a> adds newer models and tests what they remember about human ratings. The <a href="{PAPER}results_critiques.html">critique comparison</a> shows how coverage depends on the judge and the definition of a match.</p>"""
@@ -98,7 +104,7 @@ def move_banner(page, html, old_analysis):
         related = re.search(r'<details id="peerless-research-update".*?</details>', banner, re.S).group(0)
         parts = [PAPER_UPDATE, MISSES, plain(related)]
         if page == "index.html":
-            parts = [AI_UPDATE] + parts + [ARCHIVE]
+            parts = [JANUARY_UPDATE, AI_UPDATE] + parts + [ARCHIVE]
         note += ('\n<details class="uj-notice"><summary>Project notes and updates</summary>\n'
                  + "\n".join(parts) + "\n</details>")
     else:
